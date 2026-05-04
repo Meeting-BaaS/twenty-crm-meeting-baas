@@ -51,14 +51,18 @@ export default defineLogicFunction({
   timeoutSeconds: 30,
   httpRouteTriggerSettings: {
     path: '/recording-video',
-    httpMethod: 'GET',
-    isAuthRequired: false,
+    httpMethod: 'POST',
+    isAuthRequired: true,
     forwardedRequestHeaders: [],
   },
   handler: async (
-    event: { queryStringParameters?: Record<string, string | undefined> },
+    event: { body?: { botId?: string } | string | null },
   ) => {
-    const botId = event?.queryStringParameters?.botId;
+    const body =
+      typeof event?.body === 'string'
+        ? (JSON.parse(event.body) as { botId?: string })
+        : event?.body;
+    const botId = body?.botId;
 
     if (!botId) {
       return {
@@ -96,11 +100,9 @@ export default defineLogicFunction({
         logger.debug(`refreshed mp4Url for recording ${recording.id}`);
       }
 
-      // Redirect to the fresh presigned URL
       return {
-        statusCode: 302,
-        headers: { Location: bot.video },
-        body: '',
+        statusCode: 200,
+        videoUrl: bot.video,
       };
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);

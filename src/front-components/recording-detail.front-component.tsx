@@ -116,8 +116,14 @@ const toggleTaskStatus = async (
   });
 };
 
-const getVideoProxyUrl = (botId: string): string =>
-  `${getApiUrl()}/s/recording-video?botId=${encodeURIComponent(botId)}`;
+const fetchVideoUrl = async (botId: string): Promise<string | null> => {
+  try {
+    const data = await postAppRoute<{ videoUrl?: string }>('recording-video', { botId });
+    return data.videoUrl ?? null;
+  } catch {
+    return null;
+  }
+};
 
 // -- Styled components ----------------------------------------------------
 
@@ -416,7 +422,9 @@ const RecordingDetail = () => {
         if (localUrl) {
           if (!cancelled) setVideoUrl(localUrl);
         } else if (data.recording.botId) {
-          if (!cancelled) setVideoUrl(getVideoProxyUrl(data.recording.botId));
+          fetchVideoUrl(data.recording.botId).then((url) => {
+            if (!cancelled && url) setVideoUrl(url);
+          });
         }
       } catch {
         if (!cancelled) {
