@@ -25,12 +25,6 @@ type CalendarChannel = {
   id: string;
 };
 
-type BatchScheduleEvent = {
-  id: string;
-  conferenceUrl: string;
-  startsAt?: string;
-  title?: string;
-};
 
 const getApiUrl = () => process.env.TWENTY_API_URL ?? '';
 const getToken = () => process.env.TWENTY_APP_ACCESS_TOKEN ?? '';
@@ -463,47 +457,6 @@ const fetchUserCalendarChannels = async (_memberId: string): Promise<CalendarCha
   return data?.data?.myCalendarChannels ?? [];
 };
 
-const fetchFutureCalendarEventsForCurrentUser = async (): Promise<{
-  events: BatchScheduleEvent[];
-  hasMore: boolean;
-}> => {
-  const now = new Date().toISOString();
-  const pageSize = 200;
-  const response = await fetch(
-    `${getApiUrl()}/rest/calendarEvents?filter=${encodeURIComponent(`startsAt[gte]:"${now}"`)}&limit=${pageSize}`,
-    {
-      credentials: 'include',
-    },
-  );
-
-  if (!response.ok) {
-    throw new Error(`Failed to fetch calendar events: ${response.status}`);
-  }
-
-  const data = await response.json();
-  const page: Record<string, unknown>[] = data?.data?.calendarEvents ?? [];
-  const events = page
-    .map((entry) => {
-      const conferenceLink = entry.conferenceLink as
-        | { primaryLinkUrl?: string }
-        | undefined;
-      const conferenceUrl = conferenceLink?.primaryLinkUrl;
-      if (!conferenceUrl) return null;
-
-      return {
-        id: entry.id as string,
-        conferenceUrl,
-        startsAt: entry.startsAt as string | undefined,
-        title: entry.title as string | undefined,
-      } satisfies BatchScheduleEvent;
-    })
-    .filter((entry): entry is BatchScheduleEvent => entry !== null);
-
-  return {
-    events,
-    hasMore: page.length >= pageSize,
-  };
-};
 
 const MeetingBaasSettings = () => {
   const [member, setMember] = useState<WorkspaceMember | null>(null);
@@ -588,14 +541,15 @@ const MeetingBaasSettings = () => {
     setIsBatchScheduling(true);
     setBatchResult(null);
     try {
-      const { events, hasMore } = await fetchFutureCalendarEventsForCurrentUser();
+      // Let the backend paginate through all future events using the forwarded
+      // authorization header (app tokens can't query calendarEvents directly).
       const response = await fetch(`${getApiUrl()}/s/batch-schedule-bots`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${getToken()}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ events, hasMore }),
+        body: JSON.stringify({}),
       });
       const data = await response.json();
       setBatchResult({

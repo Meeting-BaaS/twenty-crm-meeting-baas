@@ -6,6 +6,7 @@ import { detectPlatform } from '../twenty-sync-service';
 import { buildRestUrl, getRestApiUrl, restHeaders } from '../utils';
 import { getMeetingBaasCallbackUrl } from '../workspace-webhook-url';
 import {
+  loadCurrentEventSnapshot,
   qualifyEventForScheduling,
   type QualifiedEvent,
 } from './schedule-bot';
@@ -222,11 +223,59 @@ export const processPendingSchedules = async (): Promise<BatchResult> => {
         continue;
       }
 
-      // Use event data stored in the recording (set by on-calendar-event-created/updated).
-      // We can't query calendarEvents via REST — app tokens are blocked by query hooks.
-      console.error(`[process-pending] ${rec.id}: conferenceUrl=${rec.conferenceUrl} startsAt=${rec.startsAt}`);
+      // Best-effort: try to load live event data from Twenty. If the app token is
+      // blocked by the calendarEvent query hook, fall back to the stored snapshot
+      // on the recording row (refreshed by on-calendar-event-updated).
+      let conferenceUrl = rec.conferenceUrl;
+      let startsAt = rec.startsAt;
+      let title = rec.name.replace(/^Pending:\s*/, '').replace(/^Pending schedule:\s*/, '');
 
-      if (!rec.startsAt) {
+      try {
+        const snapshot = await loadCurrentEventSnapshot(rec.calendarEventId);
+        if (snapshot === null) {
+          // Event was deleted
+          console.error(`[process-pending] ${rec.id}: calendar event deleted → FAILED`);
+          try {
+            await patchRecording(rec.id, { status: 'FAILED' });
+          } catch {
+            // best-effort
+          }
+          result.failed++;
+          continue;
+        }
+
+        // Update with live data if available
+        const liveChanged =
+          (snapshot.conferenceUrl && snapshot.conferenceUrl !== conferenceUrl) ||
+          (snapshot.startsAt && snapshot.startsAt !== startsAt);
+
+        if (snapshot.conferenceUrl) conferenceUrl = snapshot.conferenceUrl;
+        if (snapshot.startsAt) startsAt = snapshot.startsAt;
+        if (snapshot.title) title = snapshot.title;
+
+        if (liveChanged) {
+          console.error(`[process-pending] ${rec.id}: refreshed from live event data`);
+          try {
+            await patchRecording(rec.id, {
+              date: startsAt,
+              name: title ? `Pending: ${title}` : `Pending schedule: ${rec.calendarEventId}`,
+              platform: detectPlatform(conferenceUrl),
+              meetingUrl: conferenceUrl
+                ? { primaryLinkLabel: 'Join Meeting', primaryLinkUrl: conferenceUrl, secondaryLinks: null }
+                : undefined,
+            });
+          } catch {
+            // best-effort — proceed with refreshed in-memory data either way
+          }
+        }
+      } catch {
+        // Query hook blocked the request — use stored snapshot
+        console.error(`[process-pending] ${rec.id}: live event query failed, using stored snapshot`);
+      }
+
+      console.error(`[process-pending] ${rec.id}: conferenceUrl=${conferenceUrl} startsAt=${startsAt}`);
+
+      if (!startsAt) {
         console.error(`[process-pending] ${rec.id}: no startsAt → FAILED`);
         try {
           await patchRecording(rec.id, { status: 'FAILED' });
@@ -237,9 +286,9 @@ export const processPendingSchedules = async (): Promise<BatchResult> => {
         continue;
       }
 
-      const eventTime = new Date(rec.startsAt).getTime();
+      const eventTime = new Date(startsAt).getTime();
       if (eventTime < now) {
-        console.error(`[process-pending] ${rec.id}: event in the past (${rec.startsAt}) → FAILED`);
+        console.error(`[process-pending] ${rec.id}: event in the past (${startsAt}) → FAILED`);
         try {
           await patchRecording(rec.id, { status: 'FAILED' });
         } catch {
@@ -255,7 +304,7 @@ export const processPendingSchedules = async (): Promise<BatchResult> => {
         continue;
       }
 
-      if (!rec.conferenceUrl) {
+      if (!conferenceUrl) {
         console.error(`[process-pending] ${rec.id}: no conferenceUrl → SKIPPED`);
         result.skipped++;
         continue;
@@ -264,12 +313,11 @@ export const processPendingSchedules = async (): Promise<BatchResult> => {
       // Qualification may return null for legitimate reasons (no qualifying members,
       // preference says don't record) or due to transient API failures in sub-calls.
       // Skip rather than FAILED so the next cron tick can retry.
-      const titleFromName = rec.name.replace(/^Pending:\s*/, '').replace(/^Pending schedule:\s*/, '');
       const qualified = await qualifyEventForScheduling(
         rec.calendarEventId,
-        rec.conferenceUrl,
-        rec.startsAt,
-        titleFromName,
+        conferenceUrl,
+        startsAt,
+        title,
       );
       if (!qualified) {
         result.skipped++;

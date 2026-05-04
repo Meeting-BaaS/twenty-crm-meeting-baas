@@ -115,7 +115,7 @@ export const createTaskForRecording = async (
     { headers: restHeaders() },
   );
   const taskBody = taskResponse.data?.data ?? taskResponse.data;
-  const task = taskBody?.task ?? taskBody;
+  const task = taskBody?.createTask ?? taskBody?.task ?? taskBody;
   const taskId = task?.id as string | undefined;
 
   if (!taskId) {

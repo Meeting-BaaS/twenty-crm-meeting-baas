@@ -3,9 +3,11 @@ import {
   type DatabaseEventPayload,
   type ObjectRecordUpdateEvent,
 } from 'twenty-sdk/define';
+import axios from 'axios';
 import { createLogger } from '../logger';
 import { RateLimitError } from '../meeting-baas-api-client';
-import { checkIfActiveRecordingExistsForEvent, checkIfScheduledRecordingExistsForEvent } from '../twenty-sync-service';
+import { checkIfScheduledRecordingExistsForEvent, detectPlatform } from '../twenty-sync-service';
+import { buildRestUrl, getRestApiUrl, restHeaders } from '../utils';
 import { createPendingRecording, scheduleBot } from './schedule-bot';
 
 const logger = createLogger('on-calendar-event-updated');
@@ -16,6 +18,53 @@ const MAX_SCHEDULE_AHEAD_MS = 90 * 24 * 60 * 60 * 1000;
 const MAX_JITTER_MS = 5_000;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Find a PENDING_SCHEDULE recording for this event and update it with fresh data.
+// Returns the recording ID if found and updated, null otherwise.
+const findAndRefreshPendingRecording = async (
+  calendarEventId: string,
+  conferenceUrl: string,
+  startsAt: string,
+  title?: string,
+): Promise<string | null> => {
+  try {
+    const url = buildRestUrl('recordings', {
+      filter: {
+        calendarEventId: { eq: calendarEventId },
+        status: { eq: 'PENDING_SCHEDULE' },
+      },
+      limit: 1,
+    });
+    const response = await axios.get(url, { headers: restHeaders() });
+    const recordings: Record<string, unknown>[] =
+      response.data?.data?.recordings ?? [];
+    const pending = recordings[0];
+    if (!pending?.id) return null;
+
+    const recordingId = pending.id as string;
+    await axios({
+      method: 'PATCH',
+      headers: restHeaders(),
+      url: `${getRestApiUrl()}/recordings/${recordingId}`,
+      data: {
+        date: startsAt,
+        name: title ? `Pending: ${title}` : `Pending schedule: ${calendarEventId}`,
+        platform: detectPlatform(conferenceUrl),
+        meetingUrl: {
+          primaryLinkLabel: 'Join Meeting',
+          primaryLinkUrl: conferenceUrl,
+          secondaryLinks: null,
+        },
+      },
+    });
+
+    return recordingId;
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    console.error(`[on-calendar-event-updated] failed to refresh pending recording: ${msg}`);
+    return null;
+  }
+};
 
 type CalendarEvent = {
   conferenceLink?: {
@@ -51,10 +100,19 @@ const handler = async (
     return { skipped: true, reason: 'event in the past' };
   }
 
-  // Dedup: skip if an active (non-FAILED) recording already exists for this event
-  const alreadyExists = await checkIfActiveRecordingExistsForEvent(recordId);
-  if (alreadyExists) {
-    return { skipped: true, reason: 'active recording already exists for this calendar event' };
+  // Check if a SCHEDULED/COMPLETED/IN_PROGRESS recording already exists — if so,
+  // we can't change anything (bot is already on Meeting BaaS).
+  const alreadyScheduled = await checkIfScheduledRecordingExistsForEvent(recordId);
+  if (alreadyScheduled) {
+    return { skipped: true, reason: 'scheduled recording already exists for this calendar event' };
+  }
+
+  // If a PENDING_SCHEDULE recording exists, refresh it with the updated event data
+  // so the cron processor uses the current time/URL/title.
+  const pendingId = await findAndRefreshPendingRecording(recordId, conferenceLink, startsAt, title);
+  if (pendingId) {
+    console.error(`[on-calendar-event-updated] refreshed PENDING_SCHEDULE ${pendingId} with updated event data`);
+    return { refreshed: true, pendingId, calendarEventId: recordId };
   }
 
   // Events beyond 90 days: only create PENDING_SCHEDULE
@@ -68,7 +126,7 @@ const handler = async (
   }
 
   // Step 1: Create PENDING_SCHEDULE immediately
-  const pendingId = await createPendingRecording(recordId, {
+  const newPendingId = await createPendingRecording(recordId, {
     conferenceUrl: conferenceLink,
     startsAt,
     title,
@@ -80,10 +138,10 @@ const handler = async (
   await sleep(jitter);
 
   // Step 2b: After jitter, re-check: did a concurrent trigger already schedule?
-  const alreadyScheduled = await checkIfScheduledRecordingExistsForEvent(recordId);
-  if (alreadyScheduled) {
+  const scheduledDuringJitter = await checkIfScheduledRecordingExistsForEvent(recordId);
+  if (scheduledDuringJitter) {
     console.error(`[on-calendar-event-updated] EXIT: already scheduled by concurrent trigger`);
-    return { skipped: true, pendingId, reason: 'already scheduled by concurrent trigger' };
+    return { skipped: true, pendingId: newPendingId, reason: 'already scheduled by concurrent trigger' };
   }
 
   // Step 3: Try direct scheduling
@@ -91,18 +149,18 @@ const handler = async (
     const botId = await scheduleBot(recordId, conferenceLink, startsAt);
 
     if (botId) {
-      return { scheduled: true, botId, pendingId, calendarEventId: recordId };
+      return { scheduled: true, botId, pendingId: newPendingId, calendarEventId: recordId };
     }
 
-    return { skipped: true, pendingId, reason: 'no qualifying members' };
+    return { skipped: true, pendingId: newPendingId, reason: 'no qualifying members' };
   } catch (error) {
     if (error instanceof RateLimitError) {
-      return { deferred: true, pendingId, calendarEventId: recordId, retryAfterSeconds: error.retryAfterSeconds };
+      return { deferred: true, pendingId: newPendingId, calendarEventId: recordId, retryAfterSeconds: error.retryAfterSeconds };
     }
 
     const msg = error instanceof Error ? error.message : String(error);
     logger.warn(`Failed to schedule bot for updated calendar event ${recordId}: ${msg}`);
-    return { error: msg, pendingId };
+    return { error: msg, pendingId: newPendingId };
   }
 };
 
