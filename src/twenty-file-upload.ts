@@ -179,17 +179,20 @@ const uploadFileToTwenty = async (
     body: formData,
   });
 
-  if (!response.ok) {
-    throw new Error(`GraphQL upload failed: ${response.status} ${response.statusText}`);
-  }
-
   const json = (await response.json()) as {
     data?: { uploadFilesFieldFileByUniversalIdentifier?: { id?: string } };
-    errors?: Array<{ message: string }>;
+    errors?: Array<{ message: string; extensions?: Record<string, unknown> }>;
   };
 
+  if (!response.ok) {
+    throw new Error(`GraphQL upload failed: ${response.status} ${JSON.stringify(json)}`);
+  }
+
   if (json.errors?.length) {
-    throw new Error(`GraphQL errors: ${json.errors.map((e) => e.message).join(', ')}`);
+    const details = json.errors.map((e) =>
+      `${e.message}${e.extensions ? ` (${JSON.stringify(e.extensions)})` : ''}`
+    ).join('; ');
+    throw new Error(`GraphQL errors: ${details}`);
   }
 
   const fileId = json.data?.uploadFilesFieldFileByUniversalIdentifier?.id;

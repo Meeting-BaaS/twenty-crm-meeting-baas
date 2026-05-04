@@ -19,29 +19,38 @@ const MERGE_SYSTEM_PROMPT = [
   'Deduplicate overlapping points. Keep it brief — no more than a few paragraphs.',
 ].join('\n');
 
-// Twenty's AI endpoint rejects prompts beyond ~20K chars (400 error).
-// Split transcripts into chunks that fit, summarize each, then merge.
-const CHUNK_SIZE = 18_000;
+// Twenty's /rest/ai/generate-text rejects large prompts with 400.
+// Use a conservative chunk size to stay well within limits.
+const CHUNK_SIZE = 8_000;
 
 const callAi = async (
   token: string,
   systemPrompt: string,
   userPrompt: string,
 ): Promise<string | null> => {
-  const response = await axios({
-    method: 'POST',
-    url: `${getApiUrl()}/rest/ai/generate-text`,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    data: { systemPrompt, userPrompt },
-  });
+  try {
+    const response = await axios({
+      method: 'POST',
+      url: `${getApiUrl()}/rest/ai/generate-text`,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      data: { systemPrompt, userPrompt },
+    });
 
-  const text = response.data?.text;
-  return typeof text === 'string' && text.trim().length > 0
-    ? text.trim()
-    : null;
+    const text = response.data?.text;
+    return typeof text === 'string' && text.trim().length > 0
+      ? text.trim()
+      : null;
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response) {
+      console.error(
+        `[generate-summary] AI call failed: ${error.response.status} ${JSON.stringify(error.response.data)}`,
+      );
+    }
+    throw error;
+  }
 };
 
 // Split transcript into chunks at line boundaries so we don't cut mid-sentence.
@@ -79,13 +88,11 @@ export const generateSummary = async (
 
   try {
     const chunks = chunkTranscript(trimmed);
-
-    if (chunks.length === 1) {
-      return await callAi(token, CHUNK_SYSTEM_PROMPT, chunks[0]);
-    }
+    console.error(
+      `[generate-summary] transcript ${trimmed.length} chars → ${chunks.length} chunks (${chunks.map((c) => c.length).join(', ')} chars)`,
+    );
 
     // Summarize each chunk independently
-    console.error(`[generate-summary] transcript ${trimmed.length} chars → ${chunks.length} chunks`);
     const partialSummaries: string[] = [];
     for (let i = 0; i < chunks.length; i++) {
       const partial = await callAi(
@@ -93,6 +100,7 @@ export const generateSummary = async (
         CHUNK_SYSTEM_PROMPT,
         `[Part ${i + 1} of ${chunks.length}]\n\n${chunks[i]}`,
       );
+      console.error(`[generate-summary] chunk ${i + 1}/${chunks.length}: ${partial ? partial.length + ' chars' : 'failed'}`);
       if (partial) partialSummaries.push(partial);
     }
 
@@ -104,6 +112,7 @@ export const generateSummary = async (
       .map((s, i) => `--- Part ${i + 1} ---\n${s}`)
       .join('\n\n');
 
+    console.error(`[generate-summary] merging ${partialSummaries.length} partial summaries (${mergeInput.length} chars)`);
     return await callAi(token, MERGE_SYSTEM_PROMPT, mergeInput);
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
