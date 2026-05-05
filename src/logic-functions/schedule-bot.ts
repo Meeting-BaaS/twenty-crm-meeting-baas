@@ -481,6 +481,7 @@ export const scheduleBot = async (
   calendarEventId: string,
   conferenceUrl: string,
   startsAt: string,
+  title?: string,
 ): Promise<string | null> => {
   const apiKey = process.env.MEETING_BAAS_API_KEY;
   const workspacePreference = process.env.RECORDING_PREFERENCE;
@@ -517,8 +518,9 @@ export const scheduleBot = async (
     return null;
   }
 
-  // Fetch title once (shared across all members)
-  const meetingTitle = await fetchCalendarEventTitle(calendarEventId);
+  // Use caller-provided title or fall back to REST fetch (which may fail for app
+  // tokens due to calendarEvent query hooks restricting non-user access).
+  const meetingTitle = title || await fetchCalendarEventTitle(calendarEventId);
   console.error(`[schedule-bot] meetingTitle="${meetingTitle}"`);
 
   // Sort: organizers first, so the bot is owned by the organizer when possible

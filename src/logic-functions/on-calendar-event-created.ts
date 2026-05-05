@@ -98,7 +98,7 @@ const handler = async (
 
   // Step 3: Try to schedule directly with Meeting BaaS.
   try {
-    const botId = await scheduleBot(recordId, conferenceLink, startsAt);
+    const botId = await scheduleBot(recordId, conferenceLink, startsAt, title);
 
     if (botId) {
       console.error(`[on-calendar-event-created] SUCCESS: botId=${botId}`);

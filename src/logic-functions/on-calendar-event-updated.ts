@@ -146,7 +146,7 @@ const handler = async (
 
   // Step 3: Try direct scheduling
   try {
-    const botId = await scheduleBot(recordId, conferenceLink, startsAt);
+    const botId = await scheduleBot(recordId, conferenceLink, startsAt, title);
 
     if (botId) {
       return { scheduled: true, botId, pendingId: newPendingId, calendarEventId: recordId };
