@@ -100,7 +100,22 @@ export const fetchTranscript = async (
 
       console.error(`[meeting-baas] transcription: ${utterances.length} utterances, ${data.result.total_duration}s`);
 
-      return utterances
+      const mergedUtterances: Array<{ speaker: string; text: string }> = [];
+      for (const utterance of utterances) {
+        const speaker = utterance.speaker?.trim();
+        const text = utterance.text?.trim();
+        if (!speaker || !text) continue;
+
+        const previous = mergedUtterances[mergedUtterances.length - 1];
+        if (previous && previous.speaker === speaker) {
+          previous.text = `${previous.text} ${text}`.trim();
+          continue;
+        }
+
+        mergedUtterances.push({ speaker, text });
+      }
+
+      return mergedUtterances
         .map((u) => `${u.speaker}: ${u.text}`)
         .join('\n');
     } catch (error) {
