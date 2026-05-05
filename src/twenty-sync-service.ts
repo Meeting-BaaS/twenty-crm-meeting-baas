@@ -8,6 +8,7 @@ import type {
 } from './types';
 import { buildRestUrl, getApiToken, getRestApiUrl, restHeaders } from './utils';
 import { getRecordingVideoProxyUrl } from './workspace-webhook-url';
+import { connectionNodes, getCoreClient } from './twenty-core-client';
 
 const authHeaders = () => ({ Authorization: `Bearer ${getApiToken()}` });
 
@@ -49,14 +50,16 @@ const joinMultiValueField = (values: string[]): string | undefined => {
   return unique.length > 0 ? unique.join('\n') : undefined;
 };
 
+const isEmailLike = (value: string): boolean => value.includes('@');
+
 const extractParticipantNames = (participant: Record<string, unknown>): string[] => {
   const names: string[] = [];
 
   const directName = participant.name;
-  if (typeof directName === 'string') names.push(directName);
+  if (typeof directName === 'string' && !isEmailLike(directName)) names.push(directName);
 
   const handle = participant.handle;
-  if (typeof handle === 'string') names.push(handle);
+  if (typeof handle === 'string' && !isEmailLike(handle)) names.push(handle);
 
   const person = participant.person;
   if (person && typeof person === 'object' && !Array.isArray(person)) {
@@ -79,6 +82,12 @@ const extractParticipantEmails = (participant: Record<string, unknown>): string[
 
   const directEmail = participant.email;
   if (typeof directEmail === 'string') emails.push(directEmail);
+
+  const directName = participant.name;
+  if (typeof directName === 'string' && isEmailLike(directName)) emails.push(directName);
+
+  const handle = participant.handle;
+  if (typeof handle === 'string' && isEmailLike(handle)) emails.push(handle);
 
   const directEmails = participant.emails;
   if (directEmails && typeof directEmails === 'object' && !Array.isArray(directEmails)) {
@@ -367,15 +376,21 @@ export const checkIfRecordingExistsForEvent = async (
   calendarEventId: string,
 ): Promise<boolean> => {
   try {
-    const url = buildRestUrl('recordings', {
-      filter: { calendarEventId: { eq: calendarEventId } },
-      limit: 1,
+    const client = getCoreClient();
+    const { recordings } = await client.query({
+      recordings: {
+        __args: {
+          first: 1,
+          filter: { calendarEventId: { eq: calendarEventId } },
+        },
+        edges: {
+          node: {
+            id: true,
+          },
+        },
+      },
     });
-    const response = await axios.get<TwentyListResponse<'recordings'>>(url, {
-      headers: authHeaders(),
-    });
-    const recordings = response.data?.data?.recordings ?? [];
-    return recordings.length > 0;
+    return connectionNodes(recordings?.edges).length > 0;
   } catch {
     return false;
   }
@@ -385,18 +400,24 @@ export const checkIfActiveRecordingExistsForEvent = async (
   calendarEventId: string,
 ): Promise<boolean> => {
   try {
-    const url = buildRestUrl('recordings', {
-      filter: {
-        calendarEventId: { eq: calendarEventId },
-        status: { neq: 'FAILED' },
+    const client = getCoreClient();
+    const { recordings } = await client.query({
+      recordings: {
+        __args: {
+          first: 1,
+          filter: {
+            calendarEventId: { eq: calendarEventId },
+            status: { neq: 'FAILED' },
+          },
+        },
+        edges: {
+          node: {
+            id: true,
+          },
+        },
       },
-      limit: 1,
     });
-    const response = await axios.get<TwentyListResponse<'recordings'>>(url, {
-      headers: authHeaders(),
-    });
-    const recordings = response.data?.data?.recordings ?? [];
-    return recordings.length > 0;
+    return connectionNodes(recordings?.edges).length > 0;
   } catch {
     return false;
   }
@@ -409,18 +430,24 @@ export const checkIfScheduledRecordingExistsForEvent = async (
   calendarEventId: string,
 ): Promise<boolean> => {
   try {
-    const url = buildRestUrl('recordings', {
-      filter: {
-        calendarEventId: { eq: calendarEventId },
-        status: { neq: 'FAILED' },
+    const client = getCoreClient();
+    const { recordings } = await client.query({
+      recordings: {
+        __args: {
+          first: 10,
+          filter: {
+            calendarEventId: { eq: calendarEventId },
+            status: { neq: 'FAILED' },
+          },
+        },
+        edges: {
+          node: {
+            status: true,
+          },
+        },
       },
-      limit: 10,
     });
-    const response = await axios.get<TwentyListResponse<'recordings'>>(url, {
-      headers: authHeaders(),
-    });
-    const recordings = response.data?.data?.recordings ?? [];
-    return recordings.some(r => r.status !== 'PENDING_SCHEDULE');
+    return connectionNodes(recordings?.edges).some((recording) => recording.status !== 'PENDING_SCHEDULE');
   } catch {
     return false;
   }
@@ -430,18 +457,24 @@ export const getRecordingStatusByCalendarEvent = async (
   calendarEventId: string,
 ): Promise<RecordingStatus | null> => {
   try {
-    const url = buildRestUrl('recordings', {
-      filter: {
-        calendarEventId: { eq: calendarEventId },
-        status: { neq: 'FAILED' },
+    const client = getCoreClient();
+    const { recordings } = await client.query({
+      recordings: {
+        __args: {
+          first: 1,
+          filter: {
+            calendarEventId: { eq: calendarEventId },
+            status: { neq: 'FAILED' },
+          },
+        },
+        edges: {
+          node: {
+            status: true,
+          },
+        },
       },
-      limit: 1,
     });
-    const response = await axios.get<TwentyListResponse<'recordings'>>(url, {
-      headers: authHeaders(),
-    });
-    const recordings = response.data?.data?.recordings ?? [];
-    return (recordings[0]?.status as RecordingStatus) ?? null;
+    return connectionNodes(recordings?.edges)[0]?.status as RecordingStatus | null;
   } catch {
     return null;
   }
@@ -451,14 +484,21 @@ export const checkIfRecordingExists = async (
   botId: string,
 ): Promise<string | null> => {
   try {
-    const url = buildRestUrl('recordings', {
-      filter: { botId: { eq: botId } },
+    const client = getCoreClient();
+    const { recordings } = await client.query({
+      recordings: {
+        __args: {
+          first: 1,
+          filter: { botId: { eq: botId } },
+        },
+        edges: {
+          node: {
+            id: true,
+          },
+        },
+      },
     });
-    const response = await axios.get<TwentyListResponse<'recordings'>>(url, {
-      headers: authHeaders(),
-    });
-    const recording = response.data?.data?.recordings?.[0];
-    return (recording?.id as string) ?? null;
+    return connectionNodes(recordings?.edges)[0]?.id ?? null;
   } catch {
     return null;
   }
@@ -467,29 +507,55 @@ export const checkIfRecordingExists = async (
 const findPendingRecordingIdByCalendarEvent = async (
   calendarEventId: string,
 ): Promise<string | null> => {
-  const url = buildRestUrl('recordings', {
-    filter: {
-      calendarEventId: { eq: calendarEventId },
-      status: { eq: 'PENDING_SCHEDULE' },
+  const client = getCoreClient();
+  const { recordings } = await client.query({
+    recordings: {
+      __args: {
+        first: 1,
+        filter: {
+          calendarEventId: { eq: calendarEventId },
+          status: { eq: 'PENDING_SCHEDULE' },
+        },
+      },
+      edges: {
+        node: {
+          id: true,
+        },
+      },
     },
-    limit: 1,
   });
-  const response = await axios.get<TwentyListResponse<'recordings'>>(url, {
-    headers: authHeaders(),
-  });
-  const recording = response.data?.data?.recordings?.[0];
-  return (recording?.id as string) ?? null;
+  return connectionNodes(recordings?.edges)[0]?.id ?? null;
 };
 
 export const upsertRecordingStatus = async (
   recordingId: string,
   status: RecordingStatus,
 ): Promise<void> => {
-  await axios({
-    method: 'PATCH',
-    headers: restHeaders(),
-    url: `${getRestApiUrl()}/recordings/${recordingId}`,
-    data: { status },
+  const client = getCoreClient();
+  await client.mutation({
+    updateRecording: {
+      __args: {
+        id: recordingId,
+        data: { status },
+      },
+      id: true,
+    },
+  });
+};
+
+export const upsertRecordingSummary = async (
+  recordingId: string,
+  summary: string,
+): Promise<void> => {
+  const client = getCoreClient();
+  await client.mutation({
+    updateRecording: {
+      __args: {
+        id: recordingId,
+        data: { summary },
+      },
+      id: true,
+    },
   });
 };
 

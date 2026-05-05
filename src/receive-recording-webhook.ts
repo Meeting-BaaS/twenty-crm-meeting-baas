@@ -7,7 +7,7 @@ export default defineLogicFunction({
   name: 'receive-recording-webhook',
   description:
     'Receives Meeting BaaS webhooks when recordings complete, and stores them in Twenty.',
-  timeoutSeconds: 30,
+  timeoutSeconds: 120,
   httpRouteTriggerSettings: {
     path: '/webhook/meeting-baas',
     httpMethod: 'POST',

@@ -6,7 +6,7 @@ import {
   parseWebhookPayload,
   verifyWebhookApiKey
 } from './webhook-validator';
-import { detectPlatform, syncBotRecording, checkIfRecordingExists, upsertRecordingStatus } from './twenty-sync-service';
+import { detectPlatform, syncBotRecording, checkIfRecordingExists, upsertRecordingStatus, upsertRecordingSummary } from './twenty-sync-service';
 import { downloadAndStoreRecording } from './twenty-file-upload';
 
 declare const process: { env: Record<string, string | undefined> };
@@ -98,10 +98,6 @@ export class WebhookHandler {
         console.error(`[webhook] no transcript available`);
       }
 
-      // Generate AI summary from transcript (non-fatal if it fails)
-      const summary = await generateSummary(transcript);
-      console.error(`[webhook] summary: ${summary ? `generated (${summary.length} chars)` : 'none (empty transcript or AI failed)'}`);
-
       const syncResult: SyncResult = {
         recordingsProcessed: 0,
         recordingsCreated: 0,
@@ -109,6 +105,7 @@ export class WebhookHandler {
         errors: [],
       };
 
+      // Sync the recording immediately without waiting for summary generation.
       const recordingId = await syncBotRecording(
         {
           botId: data.bot_id,
@@ -116,7 +113,6 @@ export class WebhookHandler {
           date: data.joined_at || new Date().toISOString(),
           duration: durationSeconds,
           transcript,
-          summary: summary ?? undefined,
           mp4Url: data.video || '',
           meetingUrl,
           platform: detectPlatform(meetingUrl),
@@ -137,10 +133,29 @@ export class WebhookHandler {
         result.recordingId = recordingId;
         this.logger.debug(`upserted recording id=${recordingId}`);
 
-        // Download MP4 and store in Twenty's file storage (non-fatal)
+        // Generate AI summary and patch it onto the recording (fire-and-forget).
+        // Don't block webhook response — summary may take multiple AI calls for large transcripts.
+        if (transcript) {
+          generateSummary(transcript).then(async (summary) => {
+            if (summary && recordingId) {
+              await upsertRecordingSummary(recordingId, summary);
+              console.error(`[webhook] summary patched (${summary.length} chars)`);
+            } else {
+              console.error(`[webhook] summary: none (empty transcript or AI failed)`);
+            }
+          }).catch((err) => {
+            console.error(`[webhook] summary generation failed: ${err instanceof Error ? err.message : String(err)}`);
+          });
+        }
+
+        // Download MP4 and store in Twenty's file storage (non-fatal, fire-and-forget).
+        // Don't await — video download+upload can take minutes and would exceed the
+        // webhook handler timeout. The backfill-recording-files endpoint can retry later.
         const storeLocally = process.env.STORE_RECORDINGS_LOCALLY !== 'false';
         if (storeLocally && data.video) {
-          await downloadAndStoreRecording(data.video, recordingId);
+          downloadAndStoreRecording(data.video, recordingId).catch(() => {
+            // Error already logged inside downloadAndStoreRecording
+          });
         }
       }
 

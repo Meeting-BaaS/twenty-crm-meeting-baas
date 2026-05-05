@@ -73,6 +73,7 @@ export {
   syncBotRecording,
   upsertRecording,
   upsertRecordingStatus,
+  upsertRecordingSummary,
 } from './twenty-sync-service';
 
 // File storage

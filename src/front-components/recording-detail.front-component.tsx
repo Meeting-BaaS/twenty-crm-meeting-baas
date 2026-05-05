@@ -10,6 +10,7 @@ export const RECORDING_DETAIL_FRONT_COMPONENT_ID =
 // -- API helpers ----------------------------------------------------------
 
 const getApiUrl = () => process.env.TWENTY_API_URL ?? '';
+const getToken = () => process.env.TWENTY_APP_ACCESS_TOKEN ?? '';
 const postAppRoute = async <TResponse,>(
   path: string,
   body: Record<string, unknown>,
@@ -18,6 +19,7 @@ const postAppRoute = async <TResponse,>(
     method: 'POST',
     credentials: 'include',
     headers: {
+      Authorization: `Bearer ${getToken()}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
@@ -398,17 +400,24 @@ const RecordingDetail = () => {
   const [chatInput, setChatInput] = useState('');
   const [isChatting, setIsChatting] = useState(false);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    console.log('[recording-detail] recordId', recordId ?? '(none)');
+  }, [recordId]);
 
   // Fetch recording data
   useEffect(() => {
     if (!recordId) {
+      setLoadError('Save this recording first to view its transcript, summary, and video.');
       setLoading(false);
       return;
     }
     let cancelled = false;
     (async () => {
       try {
+        setLoadError(null);
         const data = await postAppRoute<RecordingDetailDataResponse>('recording-detail-data', {
           recordingId: recordId,
         });
@@ -426,10 +435,15 @@ const RecordingDetail = () => {
             if (!cancelled && url) setVideoUrl(url);
           });
         }
-      } catch {
+      } catch (error) {
         if (!cancelled) {
+          console.error(
+            '[recording-detail] load failed',
+            error instanceof Error ? error.message : String(error),
+          );
           setRecording(null);
           setLinkedTasks([]);
+          setLoadError('Failed to load recording details. Refresh the page and try again.');
           setLoading(false);
         }
       }
@@ -447,7 +461,7 @@ const RecordingDetail = () => {
   }
 
   if (!recording) {
-    return <StyledLoading>Recording not found</StyledLoading>;
+    return <StyledLoading>{loadError ?? 'Recording not found'}</StyledLoading>;
   }
 
   const transcriptEntries = parseTranscript(recording.transcript);
