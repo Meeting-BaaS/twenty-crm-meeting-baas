@@ -361,6 +361,7 @@ export const processPendingSchedules = async (): Promise<BatchResult> => {
         meeting_url: qualified.conferenceUrl,
         join_at: qualified.startsAt,
         bot_name: qualified.botName,
+        ...(qualified.botImage && { bot_image: qualified.botImage }),
         transcription_enabled: true,
         transcription_config: { provider: 'gladia' as const },
         ...(qualified.entryMessage && { entry_message: qualified.entryMessage }),

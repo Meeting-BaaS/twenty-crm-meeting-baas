@@ -1,9 +1,10 @@
 import { defineLogicFunction } from 'twenty-sdk/define';
 import {
   extractActionsFromAnswer,
-  fetchRecordingDetail,
   generateAiTextServerSide,
   parseJsonBody,
+  requireNonEmptyString,
+  requireRecordingFromBody,
 } from './recording-detail-service';
 
 type RequestBody = {
@@ -30,21 +31,17 @@ export default defineLogicFunction({
   },
   handler: async (event: { body?: RequestBody | string | null }) => {
     const body = parseJsonBody<RequestBody>(event?.body);
-    const recordingId = body?.recordingId?.trim();
-    const question = body?.question?.trim();
-
-    if (!recordingId) {
-      return { statusCode: 400, error: 'recordingId is required' };
-    }
-    if (!question) {
-      return { statusCode: 400, error: 'question is required' };
+    const resolved = await requireRecordingFromBody(body);
+    if ('statusCode' in resolved) {
+      return resolved;
     }
 
-    const recording = await fetchRecordingDetail(recordingId);
-    if (!recording) {
-      return { statusCode: 404, error: 'Recording not found' };
+    const question = requireNonEmptyString(body?.question, 'question');
+    if (typeof question !== 'string') {
+      return question;
     }
 
+    const { recording } = resolved;
     const context = recording.transcript.trim()
       ? `Meeting transcript:\n${recording.transcript}\n\nUser question: ${question}`
       : question;

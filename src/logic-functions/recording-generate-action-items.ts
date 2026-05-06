@@ -1,5 +1,9 @@
 import { defineLogicFunction } from 'twenty-sdk/define';
-import { fetchRecordingDetail, generateAiTextServerSide, parseJsonBody } from './recording-detail-service';
+import {
+  generateAiTextServerSide,
+  parseJsonBody,
+  requireRecordingFromBody,
+} from './recording-detail-service';
 
 type RequestBody = {
   recordingId?: string;
@@ -29,16 +33,12 @@ export default defineLogicFunction({
   },
   handler: async (event: { body?: RequestBody | string | null }) => {
     const body = parseJsonBody<RequestBody>(event?.body);
-    const recordingId = body?.recordingId?.trim();
-
-    if (!recordingId) {
-      return { statusCode: 400, error: 'recordingId is required' };
+    const resolved = await requireRecordingFromBody(body);
+    if ('statusCode' in resolved) {
+      return resolved;
     }
 
-    const recording = await fetchRecordingDetail(recordingId);
-    if (!recording) {
-      return { statusCode: 404, error: 'Recording not found' };
-    }
+    const { recording } = resolved;
     if (!recording.transcript.trim()) {
       return { statusCode: 400, error: 'Recording transcript is empty' };
     }
@@ -53,7 +53,9 @@ export default defineLogicFunction({
     }
 
     try {
-      const parsed = JSON.parse(result) as Array<{ title?: string; assignee?: string | null }>;
+      // Strip markdown code fences if the AI wrapped the JSON
+      const cleaned = result.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/, '');
+      const parsed = JSON.parse(cleaned) as Array<{ title?: string; assignee?: string | null }>;
       const items: ActionItem[] = parsed
         .filter((item) => typeof item?.title === 'string' && item.title.trim().length > 0)
         .map((item) => ({

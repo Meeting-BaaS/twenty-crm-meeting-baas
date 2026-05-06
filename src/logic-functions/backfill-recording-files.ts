@@ -3,8 +3,7 @@ import { defineLogicFunction } from 'twenty-sdk/define';
 import { MeetingBaasApiClient } from '../meeting-baas-api-client';
 import { downloadAndStoreRecording } from '../twenty-file-upload';
 import { createLogger } from '../logger';
-import { buildRestUrl, getRestApiUrl, restHeaders } from '../utils';
-import { getRecordingVideoProxyUrl } from '../workspace-webhook-url';
+import { buildRestUrl, restHeaders } from '../utils';
 
 const logger = createLogger('backfill-recording-files');
 
@@ -23,7 +22,6 @@ type BackfillResult = {
 type RecordingRow = {
   id: string;
   botId: string | null;
-  mp4Url: { primaryLinkUrl?: string } | null;
   videoFile: unknown[] | null;
 };
 
@@ -56,7 +54,6 @@ const fetchRecordingsWithoutFile = async (
       matches.push({
         id: r.id as string,
         botId,
-        mp4Url: r.mp4Url as RecordingRow['mp4Url'],
         videoFile,
       });
 
@@ -77,24 +74,6 @@ const fetchRecordingsWithoutFile = async (
   }
 
   return matches;
-};
-
-const updateRecordingMp4Url = async (
-  recordingId: string,
-  videoUrl: string,
-): Promise<void> => {
-  await axios({
-    method: 'PATCH',
-    headers: restHeaders(),
-    url: `${getRestApiUrl()}/recordings/${recordingId}`,
-    data: {
-      mp4Url: {
-        primaryLinkLabel: 'Watch Recording',
-        primaryLinkUrl: videoUrl,
-        secondaryLinks: null,
-      },
-    },
-  });
 };
 
 export default defineLogicFunction({
@@ -143,18 +122,19 @@ export default defineLogicFunction({
           continue;
         }
 
-        // Set the proxy URL so the link auto-refreshes on click;
-        // fall back to the raw presigned URL if proxy is unavailable
-        const proxyUrl = getRecordingVideoProxyUrl(recording.botId!);
-        await updateRecordingMp4Url(recording.id, proxyUrl ?? bot.video);
         result.refreshed++;
-        logger.debug(`recording ${recording.id}: mp4Url refreshed`);
+        logger.debug(`recording ${recording.id}: fresh video URL resolved`);
 
         // Optionally download and store the file locally
         if (storeLocally) {
-          await downloadAndStoreRecording(bot.video, recording.id);
-          result.stored++;
-          logger.debug(`recording ${recording.id}: file stored locally`);
+          const stored = await downloadAndStoreRecording(bot.video, recording.id);
+          if (stored) {
+            result.stored++;
+            logger.debug(`recording ${recording.id}: file stored locally`);
+          } else {
+            result.skipped++;
+            logger.debug(`recording ${recording.id}: file storage skipped or failed`);
+          }
         }
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);

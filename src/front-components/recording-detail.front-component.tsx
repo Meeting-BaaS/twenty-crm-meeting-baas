@@ -44,7 +44,6 @@ type Recording = {
   botId: string;
   transcript: string;
   summary: string;
-  mp4Url: { primaryLinkUrl?: string } | null;
   videoFile?: Array<{ url?: string; extension?: string }>;
   participantNames?: string;
   duration?: number;

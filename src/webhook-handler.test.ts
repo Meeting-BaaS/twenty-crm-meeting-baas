@@ -2,25 +2,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WebhookHandler } from './webhook-handler';
 
 const mocks = vi.hoisted(() => ({
-  generateSummary: vi.fn(),
   syncBotRecording: vi.fn(),
   checkIfRecordingExists: vi.fn(),
   upsertRecordingStatus: vi.fn(),
-  upsertRecordingSummary: vi.fn(),
   fetchTranscript: vi.fn(),
   extractParticipantNames: vi.fn(),
-  downloadAndStoreRecording: vi.fn(),
-}));
-
-vi.mock('./generate-summary', () => ({
-  generateSummary: mocks.generateSummary,
 }));
 
 vi.mock('./twenty-sync-service', () => ({
   syncBotRecording: mocks.syncBotRecording,
   checkIfRecordingExists: mocks.checkIfRecordingExists,
   upsertRecordingStatus: mocks.upsertRecordingStatus,
-  upsertRecordingSummary: mocks.upsertRecordingSummary,
   detectPlatform: (url: string) => {
     if (url.includes('meet.google.com')) return 'GOOGLE_MEET';
     return 'UNKNOWN';
@@ -31,10 +23,6 @@ vi.mock('./meeting-baas-api-client', () => ({
   MeetingBaasApiClient: class {},
   fetchTranscript: mocks.fetchTranscript,
   extractParticipantNames: mocks.extractParticipantNames,
-}));
-
-vi.mock('./twenty-file-upload', () => ({
-  downloadAndStoreRecording: mocks.downloadAndStoreRecording,
 }));
 
 const completedPayload = {
@@ -72,12 +60,9 @@ describe('WebhookHandler', () => {
 
     mocks.extractParticipantNames.mockReturnValue(['Alice Example', 'Bob Example']);
     mocks.fetchTranscript.mockResolvedValue('Speaker A: Hello\nSpeaker B: Hi');
-    mocks.generateSummary.mockResolvedValue('Summary text');
     mocks.syncBotRecording.mockResolvedValue('recording-123');
     mocks.checkIfRecordingExists.mockResolvedValue(null);
     mocks.upsertRecordingStatus.mockResolvedValue(undefined);
-    mocks.upsertRecordingSummary.mockResolvedValue(undefined);
-    mocks.downloadAndStoreRecording.mockResolvedValue(undefined);
   });
 
   it('processes a completed webhook authenticated with x-mb-secret', async () => {
@@ -110,11 +95,7 @@ describe('WebhookHandler', () => {
       expect.any(Object),
     );
 
-    // Summary is generated fire-and-forget; flush microtasks to verify
-    await vi.waitFor(() => {
-      expect(mocks.generateSummary).toHaveBeenCalledWith('Speaker A: Hello\nSpeaker B: Hi');
-      expect(mocks.upsertRecordingSummary).toHaveBeenCalledWith('recording-123', 'Summary text');
-    });
+    // Summary and file storage are handled by on-recording-updated trigger
   });
 
   it('rejects webhooks with mismatched auth headers', async () => {

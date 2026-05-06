@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Upload Bot Image</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', -apple-system, sans-serif;
+      max-width: 420px;
+      margin: 60px auto;
+      padding: 0 20px;
+      color: #333;
+    }
+    h2 { font-size: 18px; font-weight: 600; margin-bottom: 6px; }
+    .subtitle { font-size: 13px; color: #666; margin-bottom: 24px; }
+    .drop-zone {
+      border: 2px dashed #ccc;
+      border-radius: 8px;
+      padding: 40px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+      color: #888;
+      font-size: 14px;
+    }
+    .drop-zone:hover { border-color: #999; }
+    .drop-zone.active { border-color: #1a73e8; background: #f0f6ff; }
+    .preview { margin: 20px 0; text-align: center; }
+    .preview img {
+      max-width: 120px;
+      max-height: 120px;
+      border-radius: 8px;
+      border: 1px solid #ddd;
+    }
+    .file-name { font-size: 13px; color: #666; margin-top: 8px; }
+    .actions { text-align: center; margin-top: 20px; }
+    .btn {
+      background: #1a73e8;
+      color: #fff;
+      border: none;
+      padding: 10px 28px;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .btn:hover { background: #1557b0; }
+    .btn:disabled { background: #ccc; cursor: not-allowed; }
+    .status {
+      margin-top: 16px;
+      text-align: center;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .error { color: #d93025; }
+    .success { color: #188038; }
+  </style>
+</head>
+<body>
+  <h2>Upload Bot Image</h2>
+  <p class="subtitle">Choose an avatar for your recording bot (JPEG, PNG, or WebP, max 5 MB)</p>
+
+  <div class="drop-zone" id="dropZone">
+    Click to select or drag &amp; drop an image
+    <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp" style="display:none">
+  </div>
+
+  <div class="preview" id="preview" style="display:none">
+    <img id="previewImg" alt="Preview">
+    <div class="file-name" id="fileName"></div>
+  </div>
+
+  <div class="actions">
+    <button class="btn" id="uploadBtn" disabled>Upload</button>
+  </div>
+
+  <div class="status" id="status"></div>
+
+  <script>
+    var params = new URLSearchParams(location.search);
+    var MEMBER_ID = params.get('memberId') || '';
+    var API_URL = params.get('apiUrl') || '';
+    var TOKEN = location.hash.slice(1);
+    var FIELD_ID = 'f4a2b8c1-3d5e-4f7a-9b1c-2d3e4f5a6b7c';
+
+    var dropZone = document.getElementById('dropZone');
+    var fileInput = document.getElementById('fileInput');
+    var preview = document.getElementById('preview');
+    var previewImg = document.getElementById('previewImg');
+    var fileNameEl = document.getElementById('fileName');
+    var uploadBtn = document.getElementById('uploadBtn');
+    var statusEl = document.getElementById('status');
+    var selectedFile = null;
+
+    if (!MEMBER_ID || !API_URL || !TOKEN) {
+      statusEl.textContent = 'Missing parameters. Open this page from Meeting BaaS settings.';
+      statusEl.className = 'status error';
+      dropZone.style.display = 'none';
+      document.querySelector('.actions').style.display = 'none';
+    }
+
+    dropZone.addEventListener('click', function () { fileInput.click(); });
+    dropZone.addEventListener('dragover', function (e) {
+      e.preventDefault();
+      dropZone.classList.add('active');
+    });
+    dropZone.addEventListener('dragleave', function () {
+      dropZone.classList.remove('active');
+    });
+    dropZone.addEventListener('drop', function (e) {
+      e.preventDefault();
+      dropZone.classList.remove('active');
+      var file = e.dataTransfer.files[0];
+      if (file && file.type.startsWith('image/')) selectFile(file);
+    });
+    fileInput.addEventListener('change', function () {
+      if (fileInput.files[0]) selectFile(fileInput.files[0]);
+    });
+
+    function selectFile(file) {
+      if (file.size > 5 * 1024 * 1024) {
+        statusEl.textContent = 'File too large (max 5 MB)';
+        statusEl.className = 'status error';
+        return;
+      }
+      selectedFile = file;
+      var reader = new FileReader();
+      reader.onload = function (e) {
+        previewImg.src = e.target.result;
+        preview.style.display = 'block';
+      };
+      reader.readAsDataURL(file);
+      fileNameEl.textContent = file.name + ' (' + (file.size / 1024).toFixed(1) + ' KB)';
+      uploadBtn.disabled = false;
+      statusEl.textContent = '';
+      statusEl.className = 'status';
+    }
+
+    uploadBtn.addEventListener('click', async function () {
+      if (!selectedFile || !MEMBER_ID) return;
+      uploadBtn.disabled = true;
+      statusEl.textContent = 'Uploading...';
+      statusEl.className = 'status';
+
+      try {
+        var form = new FormData();
+        form.append('operations', JSON.stringify({
+          query: 'mutation($file: Upload!, $id: String!) { uploadFilesFieldFileByUniversalIdentifier(file: $file, fieldMetadataUniversalIdentifier: $id) { id url } }',
+          variables: { file: null, id: FIELD_ID },
+        }));
+        form.append('map', JSON.stringify({ '0': ['variables.file'] }));
+        form.append('0', selectedFile, selectedFile.name);
+
+        var uploadRes = await fetch(API_URL + '/metadata', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + TOKEN },
+          body: form,
+        });
+        var uploadData = await uploadRes.json();
+
+        if (uploadData.errors && uploadData.errors.length) {
+          throw new Error(uploadData.errors[0].message);
+        }
+        var imageUrl = (uploadData.data || {}).uploadFilesFieldFileByUniversalIdentifier;
+        if (!imageUrl || !imageUrl.url) throw new Error('No URL returned from upload');
+
+        var patchRes = await fetch(API_URL + '/rest/workspaceMembers/' + MEMBER_ID, {
+          method: 'PATCH',
+          headers: { Authorization: 'Bearer ' + TOKEN, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ botImage: imageUrl.url }),
+        });
+        if (!patchRes.ok) throw new Error('Failed to save image: ' + patchRes.status);
+
+        previewImg.src = imageUrl.url;
+        dropZone.style.display = 'none';
+        document.querySelector('.actions').style.display = 'none';
+        statusEl.textContent = 'Image uploaded! You can close this tab.';
+        statusEl.className = 'status success';
+      } catch (err) {
+        statusEl.textContent = 'Error: ' + err.message;
+        statusEl.className = 'status error';
+        uploadBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

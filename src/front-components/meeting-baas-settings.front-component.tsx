@@ -19,6 +19,9 @@ type PreferenceSelection = RecordingPreference | 'WORKSPACE_DEFAULT';
 type WorkspaceMember = {
   id: string;
   recordingPreference?: RecordingPreference | null;
+  botName?: string | null;
+  botImage?: string | null;
+  botEntryMessage?: string | null;
 };
 
 type CalendarChannel = {
@@ -226,6 +229,84 @@ const StyledButton = styled.button<{ variant?: 'primary' | 'secondary' }>`
   }
 `;
 
+const StyledTextArea = styled.textarea`
+  background-color: transparent;
+  border: 1px solid var(--t-border-color-medium);
+  border-radius: var(--t-border-radius-sm);
+  box-sizing: border-box;
+  color: var(--t-font-color-primary);
+  font-family: var(--t-font-family);
+  font-size: var(--t-font-size-md);
+  font-weight: var(--t-font-weight-regular);
+  line-height: 18px;
+  min-height: 60px;
+  outline: none;
+  padding: var(--t-spacing-2);
+  resize: none;
+  width: 100%;
+
+  &:focus {
+    border-color: var(--t-color-blue);
+  }
+
+  &::placeholder,
+  &::-webkit-input-placeholder {
+    color: var(--t-font-color-light);
+    font-family: var(--t-font-family);
+    font-weight: var(--t-font-weight-medium);
+  }
+
+  &:disabled {
+    color: var(--t-font-color-tertiary);
+  }
+`;
+
+const StyledCharCount = styled.span<{ over: boolean }>`
+  color: ${({ over }) =>
+    over ? 'var(--t-snack-bar-error-color)' : 'var(--t-font-color-tertiary)'};
+  font-family: var(--t-font-family);
+  font-size: var(--t-font-size-xs);
+`;
+
+const StyledInput = styled.input`
+  background-color: transparent;
+  border: 1px solid var(--t-border-color-medium);
+  border-radius: var(--t-border-radius-sm);
+  box-sizing: border-box;
+  color: var(--t-font-color-primary);
+  font-family: var(--t-font-family);
+  font-size: var(--t-font-size-md);
+  font-weight: var(--t-font-weight-regular);
+  height: 36px;
+  outline: none;
+  padding: 0 var(--t-spacing-2);
+  width: 100%;
+
+  &:focus {
+    border-color: var(--t-color-blue);
+  }
+
+  &::placeholder,
+  &::-webkit-input-placeholder {
+    color: var(--t-font-color-light);
+    font-family: var(--t-font-family);
+    font-weight: var(--t-font-weight-medium);
+  }
+
+  &:disabled {
+    color: var(--t-font-color-tertiary);
+  }
+`;
+
+const StyledImagePreview = styled.img`
+  border: 1px solid var(--t-border-color-medium);
+  border-radius: var(--t-border-radius-md);
+  height: 40px;
+  object-fit: cover;
+  width: 40px;
+  flex-shrink: 0;
+`;
+
 const StyledResultBanner = styled.div<{ variant: 'success' | 'error' }>`
   align-items: center;
   background: ${({ variant }) =>
@@ -313,7 +394,13 @@ const fetchCurrentWorkspaceMember = async (): Promise<WorkspaceMember> => {
   );
   const memberData = await memberResponse.json();
   const member = memberData?.data?.workspaceMember ?? memberData?.data;
-  return { id: memberId, recordingPreference: member?.recordingPreference };
+  return {
+    id: memberId,
+    recordingPreference: member?.recordingPreference,
+    botName: member?.botName,
+    botImage: member?.botImage,
+    botEntryMessage: member?.botEntryMessage,
+  };
 };
 
 const fetchWorkspaceAppSettings = async (): Promise<{
@@ -426,7 +513,7 @@ const updateApplicationVariable = async (
 
 const updateWorkspaceMember = async (
   memberId: string,
-  recordingPreference: RecordingPreference | null,
+  fields: { recordingPreference?: RecordingPreference | null; botName?: string; botImage?: string; botEntryMessage?: string },
 ): Promise<void> => {
   const response = await fetch(`${getApiUrl()}/rest/workspaceMembers/${memberId}`, {
     method: 'PATCH',
@@ -434,10 +521,10 @@ const updateWorkspaceMember = async (
       Authorization: `Bearer ${getToken()}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ recordingPreference }),
+    body: JSON.stringify(fields),
   });
   if (!response.ok) {
-    throw new Error(`Failed to update preference: ${response.status}`);
+    throw new Error(`Failed to update workspace member: ${response.status}`);
   }
 };
 
@@ -475,6 +562,15 @@ const MeetingBaasSettings = () => {
   const [storeLocally, setStoreLocally] = useState(true);
   const [storeLocallyVariableId, setStoreLocallyVariableId] = useState<string | null>(null);
   const [isTogglingStorage, setIsTogglingStorage] = useState(false);
+  const [botName, setBotName] = useState('');
+  const [savedBotName, setSavedBotName] = useState('');
+  const [isSavingBotName, setIsSavingBotName] = useState(false);
+  const [botImage, setBotImage] = useState('');
+  const [savedBotImage, setSavedBotImage] = useState('');
+  const [isSavingBotImage, setIsSavingBotImage] = useState(false);
+  const [entryMessage, setEntryMessage] = useState('');
+  const [savedEntryMessage, setSavedEntryMessage] = useState('');
+  const [isSavingEntryMessage, setIsSavingEntryMessage] = useState(false);
   const [isBackfilling, setIsBackfilling] = useState(false);
   const [backfillResult, setBackfillResult] = useState<BackfillResult | null>(null);
 
@@ -487,6 +583,12 @@ const MeetingBaasSettings = () => {
       .then(async ([memberData, appSettings, currentWorkspaceBaseUrl]) => {
         setMember(memberData);
         setPreference(memberData.recordingPreference ?? 'WORKSPACE_DEFAULT');
+        setBotName(memberData.botName ?? '');
+        setSavedBotName(memberData.botName ?? '');
+        setBotImage(memberData.botImage ?? '');
+        setSavedBotImage(memberData.botImage ?? '');
+        setEntryMessage(memberData.botEntryMessage ?? '');
+        setSavedEntryMessage(memberData.botEntryMessage ?? '');
         setWorkspacePreference(appSettings.workspacePreference);
         setApiKeyConfigured(appSettings.apiKeyConfigured);
         setStoreLocally(appSettings.storeLocally);
@@ -527,7 +629,7 @@ const MeetingBaasSettings = () => {
     try {
       const recordingPreference =
         newPreference === 'WORKSPACE_DEFAULT' ? null : newPreference;
-      await updateWorkspaceMember(member.id, recordingPreference);
+      await updateWorkspaceMember(member.id, { recordingPreference });
       setMember({ ...member, recordingPreference });
     } catch {
       setPreference(member.recordingPreference ?? 'WORKSPACE_DEFAULT');
@@ -535,6 +637,57 @@ const MeetingBaasSettings = () => {
       setIsSaving(false);
     }
   };
+
+  const handleBotNameSave = async () => {
+    if (!member || isSavingBotName) return;
+    setIsSavingBotName(true);
+    try {
+      const trimmed = botName.trim().slice(0, 100);
+      await updateWorkspaceMember(member.id, { botName: trimmed });
+      setBotName(trimmed);
+      setSavedBotName(trimmed);
+    } catch {
+      setBotName(savedBotName);
+    } finally {
+      setIsSavingBotName(false);
+    }
+  };
+
+  const botNameDirty = botName !== savedBotName;
+
+  const handleBotImageSave = async () => {
+    if (!member || isSavingBotImage) return;
+    setIsSavingBotImage(true);
+    try {
+      const trimmed = botImage.trim();
+      await updateWorkspaceMember(member.id, { botImage: trimmed });
+      setBotImage(trimmed);
+      setSavedBotImage(trimmed);
+    } catch {
+      setBotImage(savedBotImage);
+    } finally {
+      setIsSavingBotImage(false);
+    }
+  };
+
+  const botImageDirty = botImage !== savedBotImage;
+
+  const handleEntryMessageSave = async () => {
+    if (!member || isSavingEntryMessage) return;
+    setIsSavingEntryMessage(true);
+    try {
+      const trimmed = entryMessage.trim().slice(0, 500);
+      await updateWorkspaceMember(member.id, { botEntryMessage: trimmed });
+      setEntryMessage(trimmed);
+      setSavedEntryMessage(trimmed);
+    } catch {
+      setEntryMessage(savedEntryMessage);
+    } finally {
+      setIsSavingEntryMessage(false);
+    }
+  };
+
+  const entryMessageDirty = entryMessage !== savedEntryMessage;
 
   const handleBatchSchedule = async () => {
     if (isBatchScheduling) return;
@@ -716,6 +869,90 @@ const MeetingBaasSettings = () => {
           to start recording.
         </StyledBanner>
       )}
+
+      {/* Bot Name */}
+      <div>
+        <StyledSectionTitle>Bot Name</StyledSectionTitle>
+        <StyledSectionSubtitle>
+          Name displayed when the recording bot joins meetings
+        </StyledSectionSubtitle>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <StyledInput
+            value={botName}
+            onChange={(e) => setBotName(e.target.value.slice(0, 100))}
+            placeholder="Twenty CRM Recorder"
+            disabled={isSavingBotName}
+          />
+          {botNameDirty && (
+            <StyledButton
+              onClick={handleBotNameSave}
+              disabled={isSavingBotName}
+              variant="primary"
+              style={{ height: 36, fontSize: 13, padding: '0 14px', flexShrink: 0 }}
+            >
+              {isSavingBotName ? 'Saving...' : 'Save'}
+            </StyledButton>
+          )}
+        </div>
+      </div>
+
+      {/* Bot Image */}
+      <div>
+        <StyledSectionTitle>Bot Image</StyledSectionTitle>
+        <StyledSectionSubtitle>
+          Avatar URL displayed when the recording bot joins meetings
+        </StyledSectionSubtitle>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          {botImage && (
+            <StyledImagePreview src={botImage} alt="Bot avatar" />
+          )}
+          <StyledInput
+            value={botImage}
+            onChange={(e) => setBotImage(e.target.value)}
+            placeholder="https://example.com/avatar.png"
+            disabled={isSavingBotImage}
+          />
+          {botImageDirty && (
+            <StyledButton
+              onClick={handleBotImageSave}
+              disabled={isSavingBotImage}
+              variant="primary"
+              style={{ height: 36, fontSize: 13, padding: '0 14px', flexShrink: 0 }}
+            >
+              {isSavingBotImage ? 'Saving...' : 'Save'}
+            </StyledButton>
+          )}
+        </div>
+      </div>
+
+      {/* Bot Entry Message */}
+      <div>
+        <StyledSectionTitle>Bot Chat Message</StyledSectionTitle>
+        <StyledSectionSubtitle>
+          Message the bot posts in the meeting chat when it joins
+        </StyledSectionSubtitle>
+        <StyledTextArea
+          value={entryMessage}
+          onChange={(e) => setEntryMessage(e.target.value.slice(0, 500))}
+          placeholder="e.g. This meeting is being recorded by Twenty CRM"
+          disabled={isSavingEntryMessage}
+        />
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
+          <StyledCharCount over={entryMessage.length >= 500}>
+            {entryMessage.length}/500
+          </StyledCharCount>
+          {entryMessageDirty && (
+            <StyledButton
+              onClick={handleEntryMessageSave}
+              disabled={isSavingEntryMessage}
+              variant="primary"
+              style={{ height: 32, fontSize: 13, padding: '0 14px' }}
+            >
+              {isSavingEntryMessage ? 'Saving...' : 'Save'}
+            </StyledButton>
+          )}
+        </div>
+      </div>
 
       {/* Storage Settings */}
       {apiKeyConfigured && (

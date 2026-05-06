@@ -5,17 +5,20 @@ import {
 } from 'twenty-sdk/define';
 import { createLogger } from '../logger';
 import { RateLimitError } from '../meeting-baas-api-client';
-import { checkIfActiveRecordingExistsForEvent, checkIfScheduledRecordingExistsForEvent } from '../twenty-sync-service';
+import {
+  checkIfActiveRecordingExistsForEvent,
+  checkIfScheduledRecordingExistsForEvent,
+} from '../twenty-sync-service';
+import { tryAcquireEventScheduleLock } from './event-schedule-lock';
 import { createPendingRecording, scheduleBot } from './schedule-bot';
 
 const logger = createLogger('on-calendar-event-created');
 
 // Meeting BaaS enforces a 90-day limit on join_at for scheduled bots.
 const MAX_SCHEDULE_AHEAD_MS = 90 * 24 * 60 * 60 * 1000;
-// Max jitter to spread concurrent scheduling calls (initial sync thundering herd)
-const MAX_JITTER_MS = 5_000;
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+// Meetings this close to start should be scheduled immediately instead of
+// waiting for the 5-minute cron, otherwise they can be missed.
+const URGENT_SCHEDULE_WINDOW_MS = 10 * 60 * 1000;
 
 type CalendarEvent = {
   conferenceLink?: {
@@ -75,50 +78,73 @@ const handler = async (
   }
 
   // Step 1: Create PENDING_SCHEDULE immediately (guaranteed fast, no external API).
-  // This ensures the event is captured even if scheduling fails or is rate-limited.
-  const pendingId = await createPendingRecording(recordId, {
+  // This ensures the event is captured and the cron will schedule it in a
+  // serialized, locked batch instead of fanning out one API call per trigger.
+  const recordingId = await createPendingRecording(recordId, {
     conferenceUrl: conferenceLink,
     startsAt,
     title,
   });
 
-  // Step 2: Add random jitter to spread concurrent requests during initial sync.
-  const jitter = Math.random() * MAX_JITTER_MS;
-  console.error(`[on-calendar-event-created] jitter ${Math.round(jitter)}ms before scheduling`);
-  await sleep(jitter);
-
-  // Step 2b: After jitter, re-check: did a concurrent trigger already schedule a bot?
-  // This catches the race between calendarEvent.created and calendarEvent.updated
-  // firing simultaneously for the same event.
-  const alreadyScheduled = await checkIfScheduledRecordingExistsForEvent(recordId);
-  if (alreadyScheduled) {
-    console.error(`[on-calendar-event-created] EXIT: already scheduled by concurrent trigger`);
-    return { skipped: true, pendingId, reason: 'already scheduled by concurrent trigger' };
+  // Urgent meetings should still schedule immediately so they don't miss the
+  // next cron tick. Keep the pending row as a fallback if scheduling fails.
+  const millisUntilStart = eventTime - Date.now();
+  if (millisUntilStart > URGENT_SCHEDULE_WINDOW_MS) {
+    return { queued: true, recordingId, calendarEventId: recordId };
   }
 
-  // Step 3: Try to schedule directly with Meeting BaaS.
+  console.error(
+    `[on-calendar-event-created] urgent event (${Math.round(millisUntilStart / 1000)}s to start), scheduling immediately`,
+  );
+
+  const lock = await tryAcquireEventScheduleLock(recordId);
+  if (!lock) {
+    return {
+      queued: true,
+      recordingId,
+      calendarEventId: recordId,
+      reason: 'urgent scheduling already in progress',
+    };
+  }
+
   try {
-    const botId = await scheduleBot(recordId, conferenceLink, startsAt, title);
-
-    if (botId) {
-      console.error(`[on-calendar-event-created] SUCCESS: botId=${botId}`);
-      return { scheduled: true, botId, pendingId, calendarEventId: recordId };
+    const alreadyScheduled = await checkIfScheduledRecordingExistsForEvent(recordId);
+    if (alreadyScheduled) {
+      return {
+        skipped: true,
+        recordingId,
+        reason: 'scheduled recording already exists for this calendar event',
+      };
     }
 
-    // scheduleBot returns null when no qualifying member found
-    console.error(`[on-calendar-event-created] no qualifying members, PENDING_SCHEDULE remains`);
-    return { skipped: true, pendingId, reason: 'no qualifying members' };
-  } catch (error) {
-    if (error instanceof RateLimitError) {
-      // Rate limited — leave PENDING_SCHEDULE for the cron to handle
-      console.error(`[on-calendar-event-created] rate limited (retry after ${error.retryAfterSeconds}s), deferring to cron`);
-      return { deferred: true, pendingId, calendarEventId: recordId, retryAfterSeconds: error.retryAfterSeconds };
-    }
+    try {
+      const botId = await scheduleBot(recordId, conferenceLink, startsAt, title);
+      if (botId) {
+        return { scheduled: true, botId, recordingId, calendarEventId: recordId };
+      }
 
-    const msg = error instanceof Error ? error.message : String(error);
-    console.error(`[on-calendar-event-created] ERROR: ${msg}, PENDING_SCHEDULE remains`);
-    logger.warn(`Failed to schedule bot for calendar event ${recordId}: ${msg}`);
-    return { error: msg, pendingId };
+      return { queued: true, recordingId, reason: 'no qualifying members', calendarEventId: recordId };
+    } catch (error) {
+      if (error instanceof RateLimitError) {
+        return {
+          deferred: true,
+          recordingId,
+          calendarEventId: recordId,
+          retryAfterSeconds: error.retryAfterSeconds,
+        };
+      }
+
+      const msg = error instanceof Error ? error.message : String(error);
+      logger.warn(`Failed to immediately schedule urgent event ${recordId}: ${msg}`);
+      return {
+        queued: true,
+        recordingId,
+        calendarEventId: recordId,
+        error: msg,
+      };
+    }
+  } finally {
+    await lock.release();
   }
 };
 

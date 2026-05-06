@@ -9,7 +9,6 @@ export type RecordingDetail = {
   botId: string;
   transcript: string;
   summary: string;
-  mp4Url: { primaryLinkUrl?: string } | null;
   videoFile?: Array<{ url?: string; extension?: string }>;
   participantNames?: string;
   duration?: number;
@@ -22,10 +21,72 @@ export type LinkedTask = {
   status: string;
 };
 
+export type ErrorResponse = {
+  statusCode: number;
+  error: string;
+};
+
+type RecordingBody = {
+  recordingId?: string;
+};
+
+export type RecordingRequestResult = {
+  recordingId: string;
+  recording: RecordingDetail;
+};
+
+type RecordingRestRow = {
+  videoFile?: Array<{ url?: string; extension?: string }>;
+};
+
+type RecordingQueryRow = {
+  id?: string;
+  name?: string | null;
+  botId?: string | null;
+  transcript?: string | null;
+  summary?: string | null;
+  participantNames?: string | null;
+  duration?: number | null;
+  status?: string | null;
+};
+
+type EmbeddedTaskRow = {
+  id?: string;
+  title?: string | null;
+  status?: string | null;
+};
+
 type TaskTargetRow = {
+  id?: string;
   taskId?: string;
   recordingId?: string;
-  task?: LinkedTask;
+  task?: EmbeddedTaskRow | null;
+};
+
+type RecordingRestEnvelope = {
+  data?: {
+    recording?: RecordingRestRow;
+  } | RecordingRestRow;
+};
+
+type QueryEdge<TNode> = {
+  node?: TNode | null;
+};
+
+type TaskTargetsQueryResult = {
+  taskTargets?: {
+    edges?: QueryEdge<TaskTargetRow>[] | null;
+  };
+};
+
+const extractRecordingRestRow = (value: unknown): RecordingRestRow | null => {
+  if (!value || typeof value !== 'object') return null;
+  if ('videoFile' in value) return value as RecordingRestRow;
+  if ('recording' in value && value.recording && typeof value.recording === 'object') {
+    return value.recording as RecordingRestRow;
+  }
+  if ('data' in value) return extractRecordingRestRow(value.data);
+  return null;
 };
 
 const AI_MAX_PROMPT_CHARS = 20000;
@@ -45,11 +106,38 @@ export const parseJsonBody = <T>(body: unknown): T | null => {
   return body as T;
 };
 
+export const requireNonEmptyString = (
+  value: string | null | undefined,
+  fieldName: string,
+): string | ErrorResponse => {
+  const normalized = value?.trim();
+  if (!normalized) {
+    return { statusCode: 400, error: `${fieldName} is required` };
+  }
+  return normalized;
+};
+
+export const requireRecordingFromBody = async <TBody extends RecordingBody>(
+  body: TBody | null,
+): Promise<RecordingRequestResult | ErrorResponse> => {
+  const recordingId = requireNonEmptyString(body?.recordingId, 'recordingId');
+  if (typeof recordingId !== 'string') {
+    return recordingId;
+  }
+
+  const recording = await fetchRecordingDetail(recordingId);
+  if (!recording) {
+    return { statusCode: 404, error: 'Recording not found' };
+  }
+
+  return { recordingId, recording };
+};
+
 export const fetchRecordingDetail = async (
   recordingId: string,
 ): Promise<RecordingDetail | null> => {
   const client = getCoreClient();
-  const { recording } = await client.query({
+  const queryResult = await client.query({
     recording: {
       __args: {
         filter: {
@@ -61,24 +149,24 @@ export const fetchRecordingDetail = async (
       botId: true,
       transcript: true,
       summary: true,
-      mp4Url: {
-        primaryLinkUrl: true,
-      },
       participantNames: true,
       duration: true,
       status: true,
     },
   });
+  const recording = (queryResult as { recording?: RecordingQueryRow | null }).recording;
 
   if (!recording?.id) return null;
 
   let videoFile: Array<{ url?: string; extension?: string }> = [];
   try {
-    const response = await axios.get(`${getRestApiUrl()}/recordings/${recordingId}`, {
+    const response = await axios.get<RecordingRestEnvelope>(
+      `${getRestApiUrl()}/recordings/${recordingId}`,
+      {
       headers: restHeaders(),
-    });
-    const body = response.data?.data ?? response.data;
-    const rec = body?.recording ?? body;
+      },
+    );
+    const rec = extractRecordingRestRow(response.data);
     videoFile = rec?.videoFile ?? [];
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
@@ -91,7 +179,6 @@ export const fetchRecordingDetail = async (
     botId: recording.botId ?? '',
     transcript: recording.transcript ?? '',
     summary: recording.summary ?? '',
-    mp4Url: recording.mp4Url ?? null,
     videoFile,
     participantNames: recording.participantNames ?? '',
     duration: recording.duration ?? 0,
@@ -104,13 +191,13 @@ export const fetchLinkedTasksForRecording = async (
 ): Promise<LinkedTask[]> => {
   try {
     const client = getCoreClient();
-    const { taskTargets } = await client.query({
+    const queryResult = await client.query({
       taskTargets: {
         __args: {
           first: 50,
           filter: {
-            recordingId: { eq: recordingId },
-          },
+            targetRecordingId: { eq: recordingId },
+          } as never,
         },
         edges: {
           node: {
@@ -124,7 +211,8 @@ export const fetchLinkedTasksForRecording = async (
         },
       },
     });
-    const targets = connectionNodes(taskTargets?.edges);
+    const taskTargets = (queryResult as TaskTargetsQueryResult).taskTargets;
+    const targets = connectionNodes(taskTargets?.edges as QueryEdge<TaskTargetRow>[] | null | undefined) as TaskTargetRow[];
 
     const embedded = targets.flatMap((target) =>
       target.task?.id && target.task.title && target.task.status
@@ -171,7 +259,7 @@ export const createTaskForRecording = async (
       __args: {
         data: {
           taskId,
-          recordingId,
+          targetRecordingId: recordingId,
         },
       },
       id: true,
@@ -190,14 +278,14 @@ export const ensureTaskBelongsToRecording = async (
   recordingId: string,
 ): Promise<boolean> => {
   const client = getCoreClient();
-  const { taskTargets } = await client.query({
+  const queryResult = await client.query({
     taskTargets: {
       __args: {
         first: 1,
         filter: {
           taskId: { eq: taskId },
-          recordingId: { eq: recordingId },
-        },
+          targetRecordingId: { eq: recordingId },
+        } as never,
       },
       edges: {
         node: {
@@ -206,7 +294,8 @@ export const ensureTaskBelongsToRecording = async (
       },
     },
   });
-  return connectionNodes(taskTargets?.edges).length > 0;
+  const taskTargets = (queryResult as TaskTargetsQueryResult).taskTargets;
+  return connectionNodes(taskTargets?.edges as QueryEdge<TaskTargetRow>[] | null | undefined).length > 0;
 };
 
 export const updateTaskStatus = async (

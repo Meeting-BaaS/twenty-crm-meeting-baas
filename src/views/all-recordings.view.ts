@@ -8,7 +8,6 @@ import {
   PLATFORM_FIELD_ID,
   DURATION_FIELD_ID,
   MEETING_URL_FIELD_ID,
-  MP4_URL_FIELD_ID,
   PARTICIPANT_NAMES_FIELD_ID,
   PARTICIPANT_EMAILS_FIELD_ID,
 } from '../objects/recording';
@@ -32,6 +31,5 @@ export default defineView({
     { universalIdentifier: '59f601ca-c442-4feb-a803-476eff07d534', fieldMetadataUniversalIdentifier: STATUS_FIELD_ID, position: 5, isVisible: true, size: 120 },
     { universalIdentifier: '83fc4647-d08a-400e-840e-01f3b9cbe51e', fieldMetadataUniversalIdentifier: PLATFORM_FIELD_ID, position: 6, isVisible: true, size: 130 },
     { universalIdentifier: '3becc98e-ee5f-479a-a947-9e7db0412e8b', fieldMetadataUniversalIdentifier: MEETING_URL_FIELD_ID, position: 7, isVisible: true, size: 200 },
-    { universalIdentifier: 'f72a4775-4443-467f-ad0b-8e31323bc322', fieldMetadataUniversalIdentifier: MP4_URL_FIELD_ID, position: 8, isVisible: true, size: 200 },
   ],
 });

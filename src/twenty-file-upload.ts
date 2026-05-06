@@ -50,18 +50,18 @@ const linkFileToRecording = async (
  * and link it to the recording. Non-fatal — logs errors but doesn't throw.
  */
 export const downloadAndStoreRecording = async (
-  mp4Url: string,
+  videoUrl: string,
   recordingId: string,
-): Promise<void> => {
-  if (!mp4Url) {
-    logger.debug('no mp4Url provided, skipping file storage');
-    return;
+): Promise<boolean> => {
+  if (!videoUrl) {
+    logger.debug('no video URL provided, skipping file storage');
+    return false;
   }
 
   try {
     // Download the MP4
-    logger.debug(`downloading MP4 from ${mp4Url}`);
-    const downloadResponse = await fetch(mp4Url);
+    logger.debug(`downloading MP4 from ${videoUrl}`);
+    const downloadResponse = await fetch(videoUrl);
     if (!downloadResponse.ok) {
       throw new Error(`Download failed: ${downloadResponse.status}`);
     }
@@ -69,13 +69,13 @@ export const downloadAndStoreRecording = async (
     const contentLength = downloadResponse.headers.get('content-length');
     if (contentLength && parseInt(contentLength, 10) > MAX_FILE_SIZE) {
       logger.warn(`MP4 too large (${contentLength} bytes), skipping file storage`);
-      return;
+      return false;
     }
 
     const buffer = await downloadResponse.arrayBuffer();
     if (buffer.byteLength > MAX_FILE_SIZE) {
       logger.warn(`MP4 too large (${buffer.byteLength} bytes), skipping file storage`);
-      return;
+      return false;
     }
 
     logger.debug(`downloaded ${buffer.byteLength} bytes, uploading to Twenty`);
@@ -96,9 +96,11 @@ export const downloadAndStoreRecording = async (
     await linkFileToRecording(recordingId, uploaded.id, 'Meeting Recording');
 
     logger.debug(`recording ${recordingId} video file stored successfully`);
+    return true;
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     logger.error(`failed to store recording video: ${msg}`);
-    // Non-fatal — the external mp4Url link still works
+    // Non-fatal — the recording detail page can still fetch the video on demand
+    return false;
   }
 };

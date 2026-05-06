@@ -2,7 +2,7 @@ import axios from 'axios';
 import { defineLogicFunction } from 'twenty-sdk/define';
 import { MeetingBaasApiClient } from '../meeting-baas-api-client';
 import { createLogger } from '../logger';
-import { buildRestUrl, getRestApiUrl, restHeaders } from '../utils';
+import { buildRestUrl, restHeaders } from '../utils';
 
 const logger = createLogger('recording-video');
 
@@ -23,24 +23,6 @@ const fetchRecordingByBotId = async (
   const recording = response.data?.data?.recordings?.[0];
   if (!recording) return null;
   return { id: recording.id as string, botId: recording.botId as string };
-};
-
-const updateRecordingMp4Url = async (
-  recordingId: string,
-  videoUrl: string,
-): Promise<void> => {
-  await axios({
-    method: 'PATCH',
-    headers: restHeaders(),
-    url: `${getRestApiUrl()}/recordings/${recordingId}`,
-    data: {
-      mp4Url: {
-        primaryLinkLabel: 'Watch Recording',
-        primaryLinkUrl: videoUrl,
-        secondaryLinks: null,
-      },
-    },
-  });
 };
 
 export default defineLogicFunction({
@@ -93,11 +75,9 @@ export default defineLogicFunction({
         };
       }
 
-      // Update the recording's mp4Url with the fresh presigned URL
       const recording = await fetchRecordingByBotId(botId);
       if (recording) {
-        await updateRecordingMp4Url(recording.id, bot.video);
-        logger.debug(`refreshed mp4Url for recording ${recording.id}`);
+        logger.debug(`resolved fresh video URL for recording ${recording.id}`);
       }
 
       return {

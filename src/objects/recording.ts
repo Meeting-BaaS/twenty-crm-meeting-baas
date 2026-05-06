@@ -11,7 +11,6 @@ export const DURATION_FIELD_ID = '2ee873e5-60eb-40b1-9a0f-b10d7d48f297';
 export const TRANSCRIPT_FIELD_ID = '06e9adf7-392d-44a0-abc9-ef5c1e81bdd7';
 export const SUMMARY_FIELD_ID = 'c4a7e2f1-9b3d-4e8a-b5c6-d7f0a1e2b3c4';
 export const MEETING_URL_FIELD_ID = 'ad56795c-49ac-4075-b099-42e938d9e36e';
-export const MP4_URL_FIELD_ID = '00ecab81-954c-47c4-a263-96fd5ccbc39d';
 export const PLATFORM_FIELD_ID = 'eaa24930-508b-4e63-80c3-cc607d8e2845';
 export const STATUS_FIELD_ID = '6fce2fe2-169e-4780-9fc4-d330d3cd39bc';
 export const PARTICIPANT_NAMES_FIELD_ID = '2f4d86ee-0262-4a77-89ad-c9888eb95c63';
@@ -78,13 +77,6 @@ export default defineObject({
       label: 'Meeting URL',
       name: 'meetingUrl',
       icon: 'IconLink',
-    },
-    {
-      universalIdentifier: MP4_URL_FIELD_ID,
-      type: FieldType.LINKS,
-      label: 'Video Recording',
-      name: 'mp4Url',
-      icon: 'IconVideo',
     },
     {
       universalIdentifier: PARTICIPANT_NAMES_FIELD_ID,

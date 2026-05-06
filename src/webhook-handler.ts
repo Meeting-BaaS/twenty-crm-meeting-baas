@@ -1,13 +1,11 @@
 import { createLogger } from './logger';
-import { generateSummary } from './generate-summary';
 import { extractParticipantNames, fetchTranscript } from './meeting-baas-api-client';
 import type { ProcessResult, SyncResult } from './types';
 import {
   parseWebhookPayload,
   verifyWebhookApiKey
 } from './webhook-validator';
-import { detectPlatform, syncBotRecording, checkIfRecordingExists, upsertRecordingStatus, upsertRecordingSummary } from './twenty-sync-service';
-import { downloadAndStoreRecording } from './twenty-file-upload';
+import { detectPlatform, syncBotRecording, checkIfRecordingExists, upsertRecordingStatus } from './twenty-sync-service';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -113,7 +111,6 @@ export class WebhookHandler {
           date: data.joined_at || new Date().toISOString(),
           duration: durationSeconds,
           transcript,
-          mp4Url: data.video || '',
           meetingUrl,
           platform: detectPlatform(meetingUrl),
           participantNames,
@@ -133,30 +130,8 @@ export class WebhookHandler {
         result.recordingId = recordingId;
         this.logger.debug(`upserted recording id=${recordingId}`);
 
-        // Generate AI summary and patch it onto the recording (fire-and-forget).
-        // Don't block webhook response — summary may take multiple AI calls for large transcripts.
-        if (transcript) {
-          generateSummary(transcript).then(async (summary) => {
-            if (summary && recordingId) {
-              await upsertRecordingSummary(recordingId, summary);
-              console.error(`[webhook] summary patched (${summary.length} chars)`);
-            } else {
-              console.error(`[webhook] summary: none (empty transcript or AI failed)`);
-            }
-          }).catch((err) => {
-            console.error(`[webhook] summary generation failed: ${err instanceof Error ? err.message : String(err)}`);
-          });
-        }
-
-        // Download MP4 and store in Twenty's file storage (non-fatal, fire-and-forget).
-        // Don't await — video download+upload can take minutes and would exceed the
-        // webhook handler timeout. The backfill-recording-files endpoint can retry later.
-        const storeLocally = process.env.STORE_RECORDINGS_LOCALLY !== 'false';
-        if (storeLocally && data.video) {
-          downloadAndStoreRecording(data.video, recordingId).catch(() => {
-            // Error already logged inside downloadAndStoreRecording
-          });
-        }
+        // Summary generation and file storage are handled by the
+        // on-recording-updated logic function (database event trigger).
       }
 
       result.success = true;

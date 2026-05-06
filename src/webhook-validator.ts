@@ -47,29 +47,35 @@ export const getApiKeyFingerprint = (apiKey: string): string => {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
+const hasBotId = (value: unknown): value is { bot_id: string } =>
+  isRecord(value) && typeof value.bot_id === 'string' && value.bot_id.length > 0;
+
+const hasStatusCode = (
+  value: unknown,
+): value is { bot_id: string; status: { code: string } } =>
+  isRecord(value) &&
+  typeof value.bot_id === 'string' &&
+  value.bot_id.length > 0 &&
+  isRecord(value.status) &&
+  typeof value.status.code === 'string' &&
+  value.status.code.length > 0;
+
+const isCompletedWebhook = (value: unknown): value is V2.BotWebhookCompleted =>
+  isRecord(value) && value.event === 'bot.completed' && hasBotId(value.data);
+
+const isFailedWebhook = (value: unknown): value is V2.BotWebhookFailed =>
+  isRecord(value) && value.event === 'bot.failed' && hasBotId(value.data);
+
+const isStatusChangeWebhook = (value: unknown): value is V2.BotWebhookStatusChange =>
+  isRecord(value) &&
+  value.event === 'bot.status_change' &&
+  hasStatusCode(value.data);
+
 const parsePayloadCandidate = (value: unknown): ParsedWebhookPayload | null => {
-  if (!isRecord(value) || !isRecord(value.data)) {
-    return null;
-  }
-
-  if (typeof value.data.bot_id !== 'string' || value.data.bot_id.length === 0) {
-    return null;
-  }
-
-  switch (value.event) {
-    case 'bot.completed':
-      return value as V2.BotWebhookCompleted;
-    case 'bot.failed':
-      return value as V2.BotWebhookFailed;
-    case 'bot.status_change':
-      return isRecord(value.data.status) &&
-        typeof value.data.status.code === 'string' &&
-        value.data.status.code.length > 0
-        ? (value as V2.BotWebhookStatusChange)
-        : null;
-    default:
-      return null;
-  }
+  if (isCompletedWebhook(value)) return value;
+  if (isFailedWebhook(value)) return value;
+  if (isStatusChangeWebhook(value)) return value;
+  return null;
 };
 
 // Extract webhook payload from various envelope formats. Handles:
@@ -102,7 +108,9 @@ export const parseWebhookPayload = (
 
     if (isRecord(wrapper.headers)) {
       extractedHeaders = Object.fromEntries(
-        Object.entries(wrapper.headers).filter(([, value]) => typeof value === 'string'),
+        Object.entries(wrapper.headers).filter(
+          (entry): entry is [string, string] => typeof entry[1] === 'string',
+        ),
       );
     }
 

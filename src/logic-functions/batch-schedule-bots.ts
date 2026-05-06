@@ -16,6 +16,9 @@ import { buildRestUrl, restHeaders } from '../utils';
 import { getMeetingBaasCallbackUrl } from '../workspace-webhook-url';
 
 const logger = createLogger('batch-schedule-bots');
+type BatchScheduledBotItem = Parameters<
+  MeetingBaasApiClient['batchCreateScheduledBots']
+>[0][number];
 
 // Max events to inspect per invocation (logic function has a 60s timeout)
 const MAX_EVENTS_PER_RUN = 200;
@@ -274,9 +277,10 @@ export default defineLogicFunction({
     for (let i = 0; i < qualified.length; i += BATCH_SIZE) {
       const batch = qualified.slice(i, i + BATCH_SIZE);
 
-      const items = batch.map((event) => ({
+      const items: BatchScheduledBotItem[] = batch.map((event) => ({
         meeting_url: event.conferenceUrl!,
         join_at: event.startsAt!,
+        bot_name: 'Twenty CRM Recorder',
         transcription_enabled: true,
         transcription_config: { provider: 'gladia' as const },
         extra: {
@@ -306,7 +310,6 @@ export default defineLogicFunction({
               platform: detectPlatform(event.conferenceUrl!),
               status: 'SCHEDULED',
               meetingUrl: { primaryLinkLabel: 'Join Meeting', primaryLinkUrl: event.conferenceUrl!, secondaryLinks: null },
-              mp4Url: null,
               transcript: '',
               calendarEventId: event.id,
               workspaceMemberId: event.workspaceMemberId,

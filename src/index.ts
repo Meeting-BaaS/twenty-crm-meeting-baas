@@ -10,6 +10,7 @@ export {
 export { default as RecordingPreferenceField } from './fields/recording-preference-on-workspace-member.field';
 export { default as BotNameField } from './fields/bot-name-on-workspace-member.field';
 export { default as BotEntryMessageField } from './fields/bot-entry-message-on-workspace-member.field';
+export { default as BotImageField } from './fields/bot-image-on-workspace-member.field';
 
 // Front components
 export { default as MeetingBaasSettingsComponent } from './front-components/meeting-baas-settings.front-component';
@@ -24,6 +25,7 @@ export { default as PreInstall } from './logic-functions/pre-install';
 // Logic functions (database event triggers)
 export { default as OnCalendarEventCreated } from './logic-functions/on-calendar-event-created';
 export { default as OnCalendarEventUpdated } from './logic-functions/on-calendar-event-updated';
+export { default as OnRecordingUpdated } from './logic-functions/on-recording-updated';
 
 // Logic functions (HTTP-triggered)
 export { default as BatchScheduleBots } from './logic-functions/batch-schedule-bots';

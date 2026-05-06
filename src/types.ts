@@ -25,7 +25,6 @@ export type RecordingUpsertInput = {
   platform: MeetingPlatform;
   status: RecordingStatus;
   meetingUrl: { primaryLinkLabel: string; primaryLinkUrl: string; secondaryLinks: null } | null;
-  mp4Url: { primaryLinkLabel: string; primaryLinkUrl: string; secondaryLinks: null } | null;
   transcript: string;
   summary?: string;
   participantNames?: string;

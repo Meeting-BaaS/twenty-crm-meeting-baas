@@ -19,12 +19,14 @@ export type QualifiedEvent = {
   workspaceMemberId: string;
   meetingTitle: string;
   botName: string;
+  botImage: string;
   entryMessage: string;
 };
 
 type BotSettings = {
   preferenceOverride: RecordingPreference | null;
   botName: string;
+  botImage: string;
   botEntryMessage: string;
   isAvailable: boolean;
 };
@@ -49,6 +51,7 @@ const fetchWorkspaceMemberBotSettings = async (
       preferenceOverride:
         (memberData?.recordingPreference as RecordingPreference | null) ?? null,
       botName: (memberData?.botName as string) || 'Twenty CRM Recorder',
+      botImage: (memberData?.botImage as string) || '',
       botEntryMessage: (memberData?.botEntryMessage as string) || '',
       isAvailable: true,
     };
@@ -58,6 +61,7 @@ const fetchWorkspaceMemberBotSettings = async (
     return {
       preferenceOverride: null,
       botName: 'Twenty CRM Recorder',
+      botImage: '',
       botEntryMessage: '',
       isAvailable: false,
     };
@@ -274,6 +278,7 @@ const scheduleBotForMember = async (
   const {
     preferenceOverride,
     botName,
+    botImage,
     botEntryMessage,
     isAvailable,
   } = await fetchWorkspaceMemberBotSettings(workspaceMemberId);
@@ -309,6 +314,7 @@ const scheduleBotForMember = async (
     meeting_url: conferenceUrl,
     join_at: startsAt,
     bot_name: botName,
+    ...(botImage && { bot_image: botImage }),
     transcription_enabled: true,
     transcription_config: { provider: 'gladia' },
     ...(botEntryMessage && { entry_message: botEntryMessage }),
@@ -337,7 +343,6 @@ const scheduleBotForMember = async (
       platform: detectPlatform(conferenceUrl),
       status: 'SCHEDULED',
       meetingUrl: { primaryLinkLabel: 'Join Meeting', primaryLinkUrl: conferenceUrl, secondaryLinks: null },
-      mp4Url: null,
       transcript: '',
       calendarEventId,
       workspaceMemberId,
@@ -398,6 +403,7 @@ export const qualifyEventForScheduling = async (
     const {
       preferenceOverride,
       botName,
+      botImage,
       botEntryMessage,
       isAvailable,
     } = await fetchWorkspaceMemberBotSettings(workspaceMemberId);
@@ -420,6 +426,7 @@ export const qualifyEventForScheduling = async (
       workspaceMemberId,
       meetingTitle,
       botName,
+      botImage,
       entryMessage: botEntryMessage,
     };
   }
@@ -454,7 +461,6 @@ export const createPendingRecording = async (
       meetingUrl: conferenceUrl
         ? { primaryLinkLabel: 'Join Meeting', primaryLinkUrl: conferenceUrl, secondaryLinks: null }
         : null,
-      mp4Url: null,
       transcript: '',
       calendarEventId,
       workspaceMemberId,
