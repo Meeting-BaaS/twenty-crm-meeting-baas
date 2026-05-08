@@ -201,11 +201,11 @@ export const processPendingSchedules = async (): Promise<BatchResult> => {
     }
 
     if (pending.length === 0) {
-      console.error('[process-pending] no pending recordings found');
+      logger.info('no pending recordings found');
       return result;
     }
 
-    console.error(`[process-pending] found ${pending.length} pending recordings to process`);
+    logger.info(`found ${pending.length} pending recordings to process`);
 
     // Re-resolve live event state for each pending row.
     const now = Date.now();
@@ -213,7 +213,7 @@ export const processPendingSchedules = async (): Promise<BatchResult> => {
     const valid: EligiblePendingRecording[] = [];
     for (const rec of pending) {
       if (!rec.calendarEventId) {
-        console.error(`[process-pending] ${rec.id}: no calendarEventId → FAILED`);
+        logger.warn(`${rec.id}: no calendarEventId, marking as FAILED`);
         try {
           await patchRecording(rec.id, { status: 'FAILED' });
         } catch {
@@ -234,7 +234,7 @@ export const processPendingSchedules = async (): Promise<BatchResult> => {
         const snapshot = await loadCurrentEventSnapshot(rec.calendarEventId);
         if (snapshot === null) {
           // Event was deleted
-          console.error(`[process-pending] ${rec.id}: calendar event deleted → FAILED`);
+          logger.info(`${rec.id}: calendar event deleted, marking as FAILED`);
           try {
             await patchRecording(rec.id, { status: 'FAILED' });
           } catch {
@@ -254,7 +254,7 @@ export const processPendingSchedules = async (): Promise<BatchResult> => {
         if (snapshot.title) title = snapshot.title;
 
         if (liveChanged) {
-          console.error(`[process-pending] ${rec.id}: refreshed from live event data`);
+          logger.info(`${rec.id}: refreshed from live event data`);
           try {
             await patchRecording(rec.id, {
               date: startsAt,
@@ -270,13 +270,13 @@ export const processPendingSchedules = async (): Promise<BatchResult> => {
         }
       } catch {
         // Query hook blocked the request — use stored snapshot
-        console.error(`[process-pending] ${rec.id}: live event query failed, using stored snapshot`);
+        logger.debug(`${rec.id}: live event query failed, using stored snapshot`);
       }
 
-      console.error(`[process-pending] ${rec.id}: conferenceUrl=${conferenceUrl} startsAt=${startsAt}`);
+      logger.debug(`${rec.id}: conferenceUrl=${conferenceUrl} startsAt=${startsAt}`);
 
       if (!startsAt) {
-        console.error(`[process-pending] ${rec.id}: no startsAt → FAILED`);
+        logger.warn(`${rec.id}: no startsAt, marking as FAILED`);
         try {
           await patchRecording(rec.id, { status: 'FAILED' });
         } catch {
@@ -288,7 +288,7 @@ export const processPendingSchedules = async (): Promise<BatchResult> => {
 
       const eventTime = new Date(startsAt).getTime();
       if (eventTime < now) {
-        console.error(`[process-pending] ${rec.id}: event in the past (${startsAt}) → FAILED`);
+        logger.info(`${rec.id}: event in the past (${startsAt}), marking as FAILED`);
         try {
           await patchRecording(rec.id, { status: 'FAILED' });
         } catch {
@@ -299,13 +299,13 @@ export const processPendingSchedules = async (): Promise<BatchResult> => {
       }
 
       if (eventTime > schedulingHorizon) {
-        console.error(`[process-pending] ${rec.id}: event too far in future → SKIPPED`);
+        logger.debug(`${rec.id}: event too far in future, skipping`);
         result.skipped++;
         continue;
       }
 
       if (!conferenceUrl) {
-        console.error(`[process-pending] ${rec.id}: no conferenceUrl → SKIPPED`);
+        logger.debug(`${rec.id}: no conferenceUrl, skipping`);
         result.skipped++;
         continue;
       }
@@ -425,7 +425,9 @@ export const processPendingSchedules = async (): Promise<BatchResult> => {
         if (error instanceof RateLimitError) {
           // Rate limited — leave remaining as PENDING_SCHEDULE for next cron tick
           const retryAfter = error.retryAfterSeconds;
-          console.error(`[process-pending] rate limited, retry after ${retryAfter}s — deferring ${valid.length - i} remaining`);
+          logger.warn(
+            `rate limited, retry after ${retryAfter}s, deferring ${valid.length - i} remaining`,
+          );
           result.errors.push(`Rate limited — retry after ${retryAfter}s`);
           result.skipped += valid.length - i - batch.length;
           break;

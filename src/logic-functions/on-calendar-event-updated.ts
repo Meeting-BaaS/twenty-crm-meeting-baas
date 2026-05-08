@@ -61,7 +61,7 @@ const findAndRefreshPendingRecording = async (
     return recordingId;
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
-    console.error(`[on-calendar-event-updated] failed to refresh pending recording: ${msg}`);
+    logger.warn(`failed to refresh pending recording for ${calendarEventId}: ${msg}`);
     return null;
   }
 };
@@ -113,11 +113,11 @@ const handler = async (
   if (pendingId) {
     const millisUntilStart = eventTime - Date.now();
     if (millisUntilStart > URGENT_SCHEDULE_WINDOW_MS) {
-      console.error(`[on-calendar-event-updated] refreshed PENDING_SCHEDULE ${pendingId} with updated event data`);
+      logger.info(`refreshed PENDING_SCHEDULE ${pendingId} with updated event data`);
       return { refreshed: true, pendingId, calendarEventId: recordId };
     }
 
-    console.error(
+    logger.info(
       `[on-calendar-event-updated] urgent event (${Math.round(millisUntilStart / 1000)}s to start), scheduling immediately`,
     );
     const lock = await tryAcquireEventScheduleLock(recordId);
@@ -193,7 +193,7 @@ const handler = async (
     return { queued: true, recordingId, calendarEventId: recordId };
   }
 
-  console.error(
+  logger.info(
     `[on-calendar-event-updated] urgent event (${Math.round(millisUntilStart / 1000)}s to start), scheduling immediately`,
   );
   const lock = await tryAcquireEventScheduleLock(recordId);

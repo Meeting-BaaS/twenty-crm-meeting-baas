@@ -3658,8 +3658,8 @@ __metadata:
     react: "npm:^19.0.0"
     react-dom: "npm:^19.0.0"
     react-markdown: "npm:^10.1.0"
-    twenty-client-sdk: "npm:2.1.0"
-    twenty-sdk: "npm:2.1.0"
+    twenty-client-sdk: "npm:2.2.0"
+    twenty-sdk: "npm:2.2.0"
     typescript: "npm:^5.9.3"
     vite-tsconfig-paths: "npm:^4.2.1"
     vitest: "npm:^3.1.1"
@@ -5310,21 +5310,21 @@ __metadata:
   languageName: node
   linkType: hard
 
-"twenty-client-sdk@npm:2.1.0":
-  version: 2.1.0
-  resolution: "twenty-client-sdk@npm:2.1.0"
+"twenty-client-sdk@npm:2.2.0":
+  version: 2.2.0
+  resolution: "twenty-client-sdk@npm:2.2.0"
   dependencies:
     "@genql/cli": "npm:^3.0.3"
     "@genql/runtime": "npm:^2.10.0"
     esbuild: "npm:^0.25.0"
     graphql: "npm:^16.8.1"
-  checksum: 10c0/cd4248fbb756f5ab8ed8fddf8db37e8776b870fa7d218f7d2cd8ff7f0c2a1764b2156e70c8395b0b7095384991d803570e7725efa32102014cfb1b32dc9f0577
+  checksum: 10c0/90122593efa53440ae386960211a2c274b13a410942bf6f9bc35cf952ae55fe83280e29074677fd284fa3c79069fc578980db06a92a143c08e043f865dbbbd3c
   languageName: node
   linkType: hard
 
-"twenty-sdk@npm:2.1.0":
-  version: 2.1.0
-  resolution: "twenty-sdk@npm:2.1.0"
+"twenty-sdk@npm:2.2.0":
+  version: 2.2.0
+  resolution: "twenty-sdk@npm:2.2.0"
   dependencies:
     "@genql/cli": "npm:^3.0.3"
     "@genql/runtime": "npm:^2.10.0"
@@ -5344,7 +5344,7 @@ __metadata:
     react: "npm:^19.0.0"
     react-dom: "npm:^19.0.0"
     tinyglobby: "npm:^0.2.15"
-    twenty-client-sdk: "npm:2.1.0"
+    twenty-client-sdk: "npm:2.2.0"
     typescript: "npm:^5.9.2"
     uuid: "npm:^13.0.0"
     vite: "npm:^7.0.0"
@@ -5352,7 +5352,7 @@ __metadata:
     zod: "npm:^4.1.11"
   bin:
     twenty: dist/cli.cjs
-  checksum: 10c0/6584e50b1b8c861ef3c7593f9fea47adbc5a77ef1221076e861dca425cf334335d67111645775ca318c9fc9a6ad513032e619f9cba6f01bf5ddfb22f897248b7
+  checksum: 10c0/8978b4b0aa5ea282c8f76799347d9d1812901ec609bc2bd9270261a6bc5589ad361f6102a06900a4511a29a8378cd3811c2c0bad9f01cb8adadabca6d96dfd0b
   languageName: node
   linkType: hard
 

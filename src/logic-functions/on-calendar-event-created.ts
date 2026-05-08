@@ -40,35 +40,37 @@ const handler = async (
   const startsAt = properties.after?.startsAt;
   const title = properties.after?.title;
 
-  console.error(`[on-calendar-event-created] recordId=${recordId} conferenceLink=${conferenceLink} startsAt=${startsAt} title=${title}`);
+  logger.info(
+    `recordId=${recordId} conferenceLink=${conferenceLink} startsAt=${startsAt} title=${title}`,
+  );
 
   if (!conferenceLink) {
-    console.error(`[on-calendar-event-created] EXIT: no conference link`);
+    logger.debug('exit: no conference link');
     return { skipped: true, reason: 'no conference link' };
   }
 
   if (!startsAt) {
-    console.error(`[on-calendar-event-created] EXIT: no start time`);
+    logger.debug('exit: no start time');
     return { skipped: true, reason: 'no start time' };
   }
 
   // Skip past events
   const eventTime = new Date(startsAt).getTime();
   if (eventTime < Date.now()) {
-    console.error(`[on-calendar-event-created] EXIT: event in the past`);
+    logger.info('exit: event in the past');
     return { skipped: true, reason: 'event in the past' };
   }
 
   // Dedup: skip if an active (non-FAILED) recording already exists for this event
   const alreadyExists = await checkIfActiveRecordingExistsForEvent(recordId);
   if (alreadyExists) {
-    console.error(`[on-calendar-event-created] EXIT: active recording already exists`);
+    logger.info('exit: active recording already exists');
     return { skipped: true, reason: 'active recording already exists for this calendar event' };
   }
 
   // Events beyond 90 days: only create PENDING_SCHEDULE — cron picks up later
   if (eventTime > Date.now() + MAX_SCHEDULE_AHEAD_MS) {
-    console.error(`[on-calendar-event-created] event >90 days out, creating PENDING_SCHEDULE`);
+    logger.info('event >90 days out, creating PENDING_SCHEDULE');
     const recordingId = await createPendingRecording(recordId, {
       conferenceUrl: conferenceLink,
       startsAt,
@@ -93,7 +95,7 @@ const handler = async (
     return { queued: true, recordingId, calendarEventId: recordId };
   }
 
-  console.error(
+  logger.info(
     `[on-calendar-event-created] urgent event (${Math.round(millisUntilStart / 1000)}s to start), scheduling immediately`,
   );
 

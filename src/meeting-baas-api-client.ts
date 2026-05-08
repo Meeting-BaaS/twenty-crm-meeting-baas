@@ -86,7 +86,7 @@ export const fetchTranscript = async (
     try {
       const response = await fetch(transcriptionUrl);
       if (!response.ok) {
-        console.error(`[meeting-baas] failed to fetch transcription: ${response.status}`);
+        logger.warn(`failed to fetch transcription: ${response.status}`);
         return '';
       }
 
@@ -94,11 +94,13 @@ export const fetchTranscript = async (
       const utterances = data.result?.utterances ?? [];
 
       if (utterances.length === 0) {
-        console.error('[meeting-baas] transcription has 0 utterances');
+        logger.info('transcription has 0 utterances');
         return '';
       }
 
-      console.error(`[meeting-baas] transcription: ${utterances.length} utterances, ${data.result.total_duration}s`);
+      logger.info(
+        `transcription: ${utterances.length} utterances, ${data.result.total_duration}s`,
+      );
 
       const mergedUtterances: Array<{ speaker: string; text: string }> = [];
       for (const utterance of utterances) {
@@ -120,13 +122,13 @@ export const fetchTranscript = async (
         .join('\n');
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      console.error(`[meeting-baas] failed to parse transcription: ${msg}`);
+      logger.warn(`failed to parse transcription: ${msg}`);
     }
   }
 
   // Diarization only has speaker timing, no text — not useful as a transcript
   if (diarizationUrl) {
-    console.error('[meeting-baas] only diarization available (no text content), skipping');
+    logger.info('only diarization available (no text content), skipping');
   }
 
   return '';

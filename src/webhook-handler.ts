@@ -86,14 +86,16 @@ export class WebhookHandler {
 
       result.durationMinutes = Math.round(durationSeconds / 60);
       const participantNames = extractParticipantNames(data);
-      console.error(`[webhook] bot_id=${data.bot_id} duration=${durationSeconds}s transcription=${data.transcription ? 'present' : 'none'} diarization=${data.diarization ? 'present' : 'none'} video=${data.video ? 'present' : 'none'} participants=${participantNames.join(', ')}`);
+      this.logger.info(
+        `bot_id=${data.bot_id} duration=${durationSeconds}s transcription=${data.transcription ? 'present' : 'none'} diarization=${data.diarization ? 'present' : 'none'} video=${data.video ? 'present' : 'none'} participants=${participantNames.join(', ')}`,
+      );
 
       // Fetch transcript from the presigned URLs the SDK provides
       const transcript = await fetchTranscript(data.diarization, data.transcription);
       if (transcript) {
-        console.error(`[webhook] transcript fetched (${transcript.length} chars)`);
+        this.logger.info(`transcript fetched (${transcript.length} chars)`);
       } else {
-        console.error(`[webhook] no transcript available`);
+        this.logger.info('no transcript available');
       }
 
       const syncResult: SyncResult = {

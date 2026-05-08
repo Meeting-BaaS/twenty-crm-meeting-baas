@@ -14,7 +14,10 @@ export { default as BotImageField } from './fields/bot-image-on-workspace-member
 
 // Front components
 export { default as MeetingBaasSettingsComponent } from './front-components/meeting-baas-settings.front-component';
-export { default as RecordingDetailComponent } from './front-components/recording-detail.front-component';
+export { default as RecordingVideoComponent } from './front-components/recording-video.front-component';
+export { default as RecordingTranscriptComponent } from './front-components/recording-transcript.front-component';
+export { default as RecordingSummaryComponent } from './front-components/recording-summary.front-component';
+export { default as RecordingActionsComponent } from './front-components/recording-actions.front-component';
 
 // Page layouts
 export { default as RecordingRecordPageLayout } from './page-layouts/recording-record-page.page-layout';

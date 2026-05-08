@@ -1,6 +1,6 @@
 {
   "name": "meeting-baas-recorder",
-  "version": "0.9.48",
+  "version": "0.9.55",
   "license": "MIT",
   "engines": {
     "node": "^24.5.0",
@@ -23,8 +23,8 @@
     "@meeting-baas/sdk": "^6.0.5",
     "axios": "^1.15.0",
     "react-markdown": "^10.1.0",
-    "twenty-client-sdk": "2.1.0",
-    "twenty-sdk": "2.1.0",
+    "twenty-client-sdk": "2.2.0",
+    "twenty-sdk": "2.2.0",
     "zod": "^4.3.6"
   },
   "devDependencies": {

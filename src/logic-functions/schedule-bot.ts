@@ -148,7 +148,7 @@ const getEventParticipants = async (
     return result;
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
-    console.error(`[schedule-bot] failed to get participants: ${msg}`);
+    logger.warn(`Failed to get participants for calendar event ${calendarEventId}: ${msg}`);
     return [];
   }
 };
@@ -192,7 +192,7 @@ const resolveChannelOwners = async (
     return resolved;
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
-    console.error(`[schedule-bot] failed to resolve channel owners: ${msg}`);
+    logger.warn(`Failed to resolve channel owners for calendar event ${calendarEventId}: ${msg}`);
     return [];
   }
 };
@@ -282,7 +282,9 @@ const scheduleBotForMember = async (
     botEntryMessage,
     isAvailable,
   } = await fetchWorkspaceMemberBotSettings(workspaceMemberId);
-  console.error(`[schedule-bot] member=${workspaceMemberId} preferenceOverride=${preferenceOverride} isAvailable=${isAvailable}`);
+  logger.debug(
+    `member=${workspaceMemberId} preferenceOverride=${preferenceOverride} isAvailable=${isAvailable}`,
+  );
 
   const preference = isAvailable
     ? resolveEffectiveRecordingPreference(
@@ -290,15 +292,17 @@ const scheduleBotForMember = async (
         workspacePreference as RecordingPreference | null | undefined,
       )
     : 'RECORD_NONE';
-  console.error(`[schedule-bot] member=${workspaceMemberId} effective preference=${preference} isOrganizer=${memberIsOrganizer}`);
+  logger.debug(
+    `member=${workspaceMemberId} effective preference=${preference} isOrganizer=${memberIsOrganizer}`,
+  );
 
   if (preference === 'RECORD_NONE') {
-    console.error(`[schedule-bot] member=${workspaceMemberId} SKIP: recording disabled`);
+    logger.debug(`member=${workspaceMemberId} skip: recording disabled`);
     return null;
   }
 
   if (preference === 'RECORD_ORGANIZED' && !memberIsOrganizer) {
-    console.error(`[schedule-bot] member=${workspaceMemberId} SKIP: not organizer`);
+    logger.debug(`member=${workspaceMemberId} skip: not organizer`);
     return null;
   }
 
@@ -331,7 +335,7 @@ const scheduleBotForMember = async (
     },
   });
 
-  console.error(`[schedule-bot] member=${workspaceMemberId} SUCCESS: botId=${botId}`);
+  logger.info(`member=${workspaceMemberId} scheduled bot ${botId}`);
 
   // Create placeholder recording for dedup
   try {
@@ -366,16 +370,18 @@ export const qualifyEventForScheduling = async (
 ): Promise<QualifiedEvent | null> => {
   const apiKey = process.env.MEETING_BAAS_API_KEY;
   const workspacePreference = process.env.RECORDING_PREFERENCE;
-  console.error(`[schedule-bot] QUALIFY calendarEventId=${calendarEventId} conferenceUrl=${conferenceUrl} startsAt=${startsAt}`);
+  logger.info(
+    `qualify calendarEventId=${calendarEventId} conferenceUrl=${conferenceUrl} startsAt=${startsAt}`,
+  );
 
   if (!apiKey) {
-    console.error('[schedule-bot] QUALIFY EXIT: MEETING_BAAS_API_KEY not set');
+    logger.warn('qualify exit: MEETING_BAAS_API_KEY not set');
     return null;
   }
 
   const startsAtDate = new Date(startsAt);
   if (startsAtDate.getTime() < Date.now()) {
-    console.error(`[schedule-bot] QUALIFY EXIT: event is in the past (${startsAt})`);
+    logger.info(`qualify exit: event is in the past (${startsAt})`);
     return null;
   }
 
@@ -383,13 +389,14 @@ export const qualifyEventForScheduling = async (
   // cron processor isn't blocked by its own pending record.
   const alreadyScheduled = await checkIfScheduledRecordingExistsForEvent(calendarEventId);
   if (alreadyScheduled) {
-    console.error(`[schedule-bot] QUALIFY EXIT: scheduled recording already exists for ${calendarEventId}`);
+    logger.info(`qualify exit: scheduled recording already exists for ${calendarEventId}`);
     return null;
   }
 
   const members = await resolveAllEventMembers(calendarEventId);
+  logger.info(`qualify resolved ${members.length} members for ${calendarEventId}`);
   if (members.length === 0) {
-    console.error(`[schedule-bot] QUALIFY EXIT: no workspace members found for ${calendarEventId}`);
+    logger.info(`qualify exit: no workspace members found for ${calendarEventId}`);
     return null;
   }
 
@@ -415,10 +422,14 @@ export const qualifyEventForScheduling = async (
         )
       : 'RECORD_NONE';
 
+    logger.debug(
+      `qualify member=${workspaceMemberId} preference=${preference} isOrganizer=${memberIsOrganizer}`,
+    );
+
     if (preference === 'RECORD_NONE') continue;
     if (preference === 'RECORD_ORGANIZED' && !memberIsOrganizer) continue;
 
-    console.error(`[schedule-bot] QUALIFY SUCCESS: member=${workspaceMemberId}`);
+    logger.info(`qualify success: member=${workspaceMemberId}`);
     return {
       calendarEventId,
       conferenceUrl,
@@ -431,7 +442,9 @@ export const qualifyEventForScheduling = async (
     };
   }
 
-  console.error(`[schedule-bot] QUALIFY EXIT: no qualifying members`);
+  logger.info(
+    `qualify exit: no qualifying members (workspace preference=${workspacePreference})`,
+  );
   return null;
 };
 
@@ -465,7 +478,7 @@ export const createPendingRecording = async (
       calendarEventId,
       workspaceMemberId,
     });
-    console.error(`[schedule-bot] PENDING recording created: ${recordingId} for event ${calendarEventId}`);
+    logger.info(`pending recording created: ${recordingId} for event ${calendarEventId}`);
     return recordingId;
   } catch (error: unknown) {
     let msg: string;
@@ -475,7 +488,7 @@ export const createPendingRecording = async (
     } else {
       msg = error instanceof Error ? error.message : String(error);
     }
-    console.error(`[schedule-bot] PENDING recording FAILED for event ${calendarEventId}: ${msg}`);
+    logger.error(`Pending recording failed for event ${calendarEventId}: ${msg}`);
     return null;
   }
 };
@@ -491,18 +504,22 @@ export const scheduleBot = async (
 ): Promise<string | null> => {
   const apiKey = process.env.MEETING_BAAS_API_KEY;
   const workspacePreference = process.env.RECORDING_PREFERENCE;
-  console.error(`[schedule-bot] START calendarEventId=${calendarEventId} conferenceUrl=${conferenceUrl} startsAt=${startsAt}`);
-  console.error(`[schedule-bot] MEETING_BAAS_API_KEY set=${!!apiKey} (${apiKey ? apiKey.length + ' chars' : 'empty'}), RECORDING_PREFERENCE=${workspacePreference}`);
+  logger.info(
+    `start calendarEventId=${calendarEventId} conferenceUrl=${conferenceUrl} startsAt=${startsAt}`,
+  );
+  logger.debug(
+    `MEETING_BAAS_API_KEY set=${!!apiKey} (${apiKey ? apiKey.length + ' chars' : 'empty'}), RECORDING_PREFERENCE=${workspacePreference}`,
+  );
 
   if (!apiKey) {
-    console.error('[schedule-bot] EXIT: MEETING_BAAS_API_KEY not set');
+    logger.warn('exit: MEETING_BAAS_API_KEY not set');
     return null;
   }
 
   // Skip past events — can't schedule a bot for a meeting that already happened
   const startsAtDate = new Date(startsAt);
   if (startsAtDate.getTime() < Date.now()) {
-    console.error(`[schedule-bot] EXIT: event is in the past (${startsAt})`);
+    logger.info(`exit: event is in the past (${startsAt})`);
     return null;
   }
 
@@ -511,23 +528,23 @@ export const scheduleBot = async (
   // by their own record, while still catching concurrent triggers that already scheduled.
   const alreadyScheduled = await checkIfScheduledRecordingExistsForEvent(calendarEventId);
   if (alreadyScheduled) {
-    console.error(`[schedule-bot] EXIT: scheduled recording already exists for ${calendarEventId}`);
+    logger.info(`exit: scheduled recording already exists for ${calendarEventId}`);
     return null;
   }
 
   // Resolve all workspace members for this event
   const members = await resolveAllEventMembers(calendarEventId);
-  console.error(`[schedule-bot] resolved ${members.length} members: ${JSON.stringify(members)}`);
+  logger.info(`resolved ${members.length} members for ${calendarEventId}`);
 
   if (members.length === 0) {
-    console.error(`[schedule-bot] EXIT: no workspace members found for ${calendarEventId}`);
+    logger.info(`exit: no workspace members found for ${calendarEventId}`);
     return null;
   }
 
   // Use caller-provided title or fall back to REST fetch (which may fail for app
   // tokens due to calendarEvent query hooks restricting non-user access).
   const meetingTitle = title || await fetchCalendarEventTitle(calendarEventId);
-  console.error(`[schedule-bot] meetingTitle="${meetingTitle}"`);
+  logger.debug(`meetingTitle="${meetingTitle}"`);
 
   // Sort: organizers first, so the bot is owned by the organizer when possible
   const sorted = [...members].sort((a, b) => Number(b.isOrganizer) - Number(a.isOrganizer));
@@ -544,10 +561,10 @@ export const scheduleBot = async (
       // Let rate limit errors propagate so callers can defer to PENDING_SCHEDULE
       if (error instanceof RateLimitError) throw error;
       const msg = error instanceof Error ? error.message : String(error);
-      console.error(`[schedule-bot] ERROR for member=${member.workspaceMemberId}: ${msg}`);
+      logger.warn(`member=${member.workspaceMemberId} scheduling failed: ${msg}`);
     }
   }
 
-  console.error(`[schedule-bot] EXIT: no qualifying members`);
+  logger.info('exit: no qualifying members');
   return null;
 };

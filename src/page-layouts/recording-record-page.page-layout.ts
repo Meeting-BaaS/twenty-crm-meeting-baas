@@ -1,6 +1,9 @@
 import { definePageLayout, PageLayoutTabLayoutMode } from 'twenty-sdk/define';
-import { RECORDING_DETAIL_FRONT_COMPONENT_ID } from '../front-components/recording-detail.front-component';
 import { RECORDING_UNIVERSAL_IDENTIFIER } from '../objects/recording';
+import { RECORDING_VIDEO_FRONT_COMPONENT_ID } from '../front-components/recording-video.front-component';
+import { RECORDING_TRANSCRIPT_FRONT_COMPONENT_ID } from '../front-components/recording-transcript.front-component';
+import { RECORDING_SUMMARY_FRONT_COMPONENT_ID } from '../front-components/recording-summary.front-component';
+import { RECORDING_ACTIONS_FRONT_COMPONENT_ID } from '../front-components/recording-actions.front-component';
 
 export default definePageLayout({
   universalIdentifier: 'f8a2d4e6-1b3c-4d5e-9f0a-2b4c6d8e0f1a',
@@ -13,16 +16,42 @@ export default definePageLayout({
       title: 'Overview',
       position: 50,
       icon: 'IconVideo',
-      layoutMode: PageLayoutTabLayoutMode.CANVAS,
+      layoutMode: PageLayoutTabLayoutMode.VERTICAL_LIST,
       widgets: [
         {
-          universalIdentifier: 'd2b3c4e5-6f7a-4b8c-9d0e-1f2a3b4c5d6e',
-          title: 'Recording Detail',
+          universalIdentifier: 'c8adb919-78f6-45d6-912e-4a82f288770d',
+          title: 'Video',
           type: 'FRONT_COMPONENT',
           configuration: {
             configurationType: 'FRONT_COMPONENT',
-            frontComponentUniversalIdentifier:
-              RECORDING_DETAIL_FRONT_COMPONENT_ID,
+            frontComponentUniversalIdentifier: RECORDING_VIDEO_FRONT_COMPONENT_ID,
+          },
+        },
+        {
+          universalIdentifier: 'f1ae28b9-f75e-4b45-9f8d-d6f0adcd2450',
+          title: 'Transcript',
+          type: 'FRONT_COMPONENT',
+          configuration: {
+            configurationType: 'FRONT_COMPONENT',
+            frontComponentUniversalIdentifier: RECORDING_TRANSCRIPT_FRONT_COMPONENT_ID,
+          },
+        },
+        {
+          universalIdentifier: '81d246a7-f2e1-4182-ae04-062097989710',
+          title: 'AI Summary',
+          type: 'FRONT_COMPONENT',
+          configuration: {
+            configurationType: 'FRONT_COMPONENT',
+            frontComponentUniversalIdentifier: RECORDING_SUMMARY_FRONT_COMPONENT_ID,
+          },
+        },
+        {
+          universalIdentifier: 'f604f323-6b98-4c45-8673-4787b498d27c',
+          title: 'Actions & Chat',
+          type: 'FRONT_COMPONENT',
+          configuration: {
+            configurationType: 'FRONT_COMPONENT',
+            frontComponentUniversalIdentifier: RECORDING_ACTIONS_FRONT_COMPONENT_ID,
           },
         },
       ],
