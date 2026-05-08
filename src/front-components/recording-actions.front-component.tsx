@@ -4,18 +4,19 @@ import Markdown from 'react-markdown';
 import { defineFrontComponent } from 'twenty-sdk/define';
 import { useRecordId } from 'twenty-sdk/front-component';
 import {
-  postAppRoute,
   createTask,
+  invalidateRecordingDetailData,
+  postAppRoute,
   toggleTaskStatus,
   StyledLoading,
   StyledEmpty,
   StyledMarkdownContent,
   StyledButton,
   StyledWidgetRoot,
+  useRecordingDetailData,
   type LinkedTask,
   type GeneratedItem,
   type ChatMessage,
-  type RecordingDetailDataResponse,
   type GenerateActionItemsResponse,
   type RecordingChatResponse,
 } from './recording-shared';
@@ -154,8 +155,6 @@ const StyledInput = styled.input`
 
 const RecordingActions = () => {
   const recordId = useRecordId();
-  const [loading, setLoading] = useState(true);
-  const [hasTranscript, setHasTranscript] = useState(false);
   const [linkedTasks, setLinkedTasks] = useState<LinkedTask[]>([]);
   const [generatedItems, setGeneratedItems] = useState<GeneratedItem[]>([]);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -163,30 +162,16 @@ const RecordingActions = () => {
   const [chatInput, setChatInput] = useState('');
   const [isChatting, setIsChatting] = useState(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const { data, loading } = useRecordingDetailData(recordId ?? undefined);
+  const hasTranscript = !!data?.recording.transcript?.trim();
 
   useEffect(() => {
-    if (!recordId) {
-      setLoading(false);
+    if (!data) {
+      setLinkedTasks([]);
       return;
     }
-    let cancelled = false;
-    (async () => {
-      try {
-        const data = await postAppRoute<RecordingDetailDataResponse>('recording-detail-data', {
-          recordingId: recordId,
-        });
-        if (!cancelled) {
-          setLinkedTasks(data.linkedTasks);
-          setHasTranscript(!!data.recording.transcript?.trim());
-        }
-      } catch {
-        // data unavailable
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [recordId]);
+    setLinkedTasks(data.linkedTasks);
+  }, [data]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -203,6 +188,7 @@ const RecordingActions = () => {
       ),
     );
     await toggleTaskStatus(task.id, recordId, newDone);
+    invalidateRecordingDetailData(recordId);
   };
 
   const handleGenerateActionItems = async () => {
@@ -236,6 +222,7 @@ const RecordingActions = () => {
         ),
       );
       setLinkedTasks((prev) => [...prev, result]);
+      invalidateRecordingDetailData(recordId);
     }
   };
 
@@ -270,6 +257,7 @@ const RecordingActions = () => {
     const result = await createTask(text, recordId);
     if (result) {
       setLinkedTasks((prev) => [...prev, result]);
+      invalidateRecordingDetailData(recordId);
     }
   };
 

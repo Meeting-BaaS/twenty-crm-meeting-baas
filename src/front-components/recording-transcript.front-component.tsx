@@ -1,14 +1,12 @@
 import styled from '@emotion/styled';
-import { useEffect, useState } from 'react';
 import { defineFrontComponent } from 'twenty-sdk/define';
 import { useRecordId } from 'twenty-sdk/front-component';
 import {
-  postAppRoute,
   parseTranscript,
   StyledLoading,
   StyledEmpty,
   StyledWidgetRoot,
-  type RecordingDetailDataResponse,
+  useRecordingDetailData,
   type TranscriptEntry,
 } from './recording-shared';
 
@@ -54,31 +52,8 @@ const StyledTranscriptText = styled.span`
 
 const RecordingTranscript = () => {
   const recordId = useRecordId();
-  const [entries, setEntries] = useState<TranscriptEntry[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (!recordId) {
-      setLoading(false);
-      return;
-    }
-    let cancelled = false;
-    (async () => {
-      try {
-        const data = await postAppRoute<RecordingDetailDataResponse>('recording-detail-data', {
-          recordingId: recordId,
-        });
-        if (!cancelled) {
-          setEntries(parseTranscript(data.recording.transcript));
-        }
-      } catch {
-        // transcript unavailable
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [recordId]);
+  const { data, loading } = useRecordingDetailData(recordId ?? undefined);
+  const entries: TranscriptEntry[] = parseTranscript(data?.recording.transcript ?? '');
 
   if (loading) return <StyledWidgetRoot><StyledLoading>Loading transcript...</StyledLoading></StyledWidgetRoot>;
   if (entries.length === 0) return <StyledWidgetRoot><StyledEmpty>No transcript available</StyledEmpty></StyledWidgetRoot>;

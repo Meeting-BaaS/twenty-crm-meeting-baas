@@ -3,13 +3,11 @@ import { useEffect, useState } from 'react';
 import { defineFrontComponent } from 'twenty-sdk/define';
 import { useRecordId } from 'twenty-sdk/front-component';
 import {
-  postAppRoute,
   fetchVideoUrl,
   StyledLoading,
   StyledEmpty,
   StyledWidgetRoot,
-  type Recording,
-  type RecordingDetailDataResponse,
+  useRecordingDetailData,
 } from './recording-shared';
 
 export const RECORDING_VIDEO_FRONT_COMPONENT_ID =
@@ -28,25 +26,27 @@ const StyledVideo = styled.video`
 
 const RecordingVideo = () => {
   const recordId = useRecordId();
+  const { data, loading: dataLoading } = useRecordingDetailData(recordId ?? undefined);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loadingVideo, setLoadingVideo] = useState(false);
 
   useEffect(() => {
-    if (!recordId) {
-      setLoading(false);
+    if (!data?.recording) {
+      setVideoUrl(null);
+      setLoadingVideo(false);
       return;
     }
+
     let cancelled = false;
     (async () => {
+      setLoadingVideo(true);
+      setVideoUrl(null);
       try {
-        const data = await postAppRoute<RecordingDetailDataResponse>('recording-detail-data', {
-          recordingId: recordId,
-        });
-        if (cancelled) return;
-
         const localUrl = data.recording.videoFile?.[0]?.url;
         if (localUrl) {
-          setVideoUrl(localUrl);
+          if (!cancelled) {
+            setVideoUrl(localUrl);
+          }
         } else if (data.recording.botId) {
           const url = await fetchVideoUrl(data.recording.botId);
           if (!cancelled && url) setVideoUrl(url);
@@ -54,13 +54,15 @@ const RecordingVideo = () => {
       } catch {
         // video unavailable
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setLoadingVideo(false);
       }
     })();
-    return () => { cancelled = true; };
-  }, [recordId]);
+    return () => {
+      cancelled = true;
+    };
+  }, [data]);
 
-  if (loading) return <StyledWidgetRoot><StyledLoading>Loading video...</StyledLoading></StyledWidgetRoot>;
+  if (dataLoading || loadingVideo) return <StyledWidgetRoot><StyledLoading>Loading video...</StyledLoading></StyledWidgetRoot>;
   if (!videoUrl) return <StyledWidgetRoot><StyledEmpty>No video available</StyledEmpty></StyledWidgetRoot>;
 
   return (

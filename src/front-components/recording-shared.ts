@@ -1,6 +1,7 @@
 // Shared API helpers, types, and styled components for recording front components.
 
 import styled from '@emotion/styled';
+import { useEffect, useState } from 'react';
 
 // -- API helpers ----------------------------------------------------------
 
@@ -74,6 +75,11 @@ export type RecordingChatResponse = {
   actions: string[];
 };
 
+type UseRecordingDetailDataResult = {
+  data: RecordingDetailDataResponse | null;
+  loading: boolean;
+};
+
 // -- Helpers --------------------------------------------------------------
 
 export const parseTranscript = (raw: string): TranscriptEntry[] => {
@@ -120,6 +126,83 @@ export const fetchVideoUrl = async (botId: string): Promise<string | null> => {
   } catch {
     return null;
   }
+};
+
+const recordingDetailCache = new Map<string, RecordingDetailDataResponse>();
+const recordingDetailRequests = new Map<string, Promise<RecordingDetailDataResponse>>();
+
+export const loadRecordingDetailData = async (
+  recordingId: string,
+): Promise<RecordingDetailDataResponse> => {
+  const cached = recordingDetailCache.get(recordingId);
+  if (cached) {
+    return cached;
+  }
+
+  const inFlight = recordingDetailRequests.get(recordingId);
+  if (inFlight) {
+    return inFlight;
+  }
+
+  const request = postAppRoute<RecordingDetailDataResponse>('recording-detail-data', {
+    recordingId,
+  })
+    .then((data) => {
+      recordingDetailCache.set(recordingId, data);
+      return data;
+    })
+    .finally(() => {
+      recordingDetailRequests.delete(recordingId);
+    });
+
+  recordingDetailRequests.set(recordingId, request);
+  return request;
+};
+
+export const invalidateRecordingDetailData = (recordingId: string): void => {
+  recordingDetailCache.delete(recordingId);
+  recordingDetailRequests.delete(recordingId);
+};
+
+export const useRecordingDetailData = (
+  recordId: string | undefined,
+): UseRecordingDetailDataResult => {
+  const [data, setData] = useState<RecordingDetailDataResponse | null>(null);
+  const [loading, setLoading] = useState(Boolean(recordId));
+
+  useEffect(() => {
+    if (!recordId) {
+      setData(null);
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+
+    void loadRecordingDetailData(recordId)
+      .then((result) => {
+        if (!cancelled) {
+          setData(result);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setData(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [recordId]);
+
+  return { data, loading };
 };
 
 // -- Shared styled components ---------------------------------------------
